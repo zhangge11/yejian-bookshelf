@@ -1,0 +1,15 @@
+{
+  "name": "yejian-bookshelf",
+  "version": "1.0.0",
+  "private": true,
+  "description": "页间 · 支持推荐、分类、阅读计划与离线备份的个人书架",
+  "license": "MIT",
+  "repository": "github:zhangge11/yejian-bookshelf",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

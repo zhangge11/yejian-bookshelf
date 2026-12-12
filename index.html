@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#fcfbf7" />
+    <title>页间 · 我的书架</title>
+    <meta
+      name="description"
+      content="页间是一款离线可用的个人书架。整理书单、收藏推荐、记录笔记，安排阅读计划。"
+    />
+    <link rel="stylesheet" href="assets/style.css" />
+  </head>
+  <body>
+    <header>
+      <div class="wrap">
+        <button class="brand" data-page="all" aria-label="页间首页">
+          <svg width="40" height="40" viewBox="0 0 44 44" fill="#265b47">
+            <path d="M2 11q11 0 18 8v19Q14 32 2 32zM42 11q-10 0-18 8v19q8-6 18-6z" />
+            <path d="M21 16C20 8 16 5 7 4c1 5 6 10 14 12Z" fill="#89a070" />
+            <path d="M23 16C24 7 30 3 37 2c-1 8-7 12-14 14Z" fill="#d39840" />
+            <path d="M32 15v12l3-2 3 2V13" fill="#f5d98d" /></svg
+          >页间
+        </button>
+        <nav>
+          <button data-page="all" data-icon="library">我的书架</button
+          ><button data-page="rec" data-icon="star">好书推荐</button
+          ><button data-page="plan" data-icon="calendar">阅读计划</button>
+        </nav>
+        <div class="actions">
+          <button id="manage" title="书单管理" aria-label="书单管理" data-icon="data">
+            <span class="manageLabel">书单管理</span></button
+          ><button class="primary" id="add" data-icon="plus">添加书籍</button>
+        </div>
+      </div>
+    </header>
+    <main class="wrap">
+      <section class="hero">
+        <h1>
+          <span id="heading">我的书架</span
+          ><svg width="46" height="38" viewBox="0 0 48 40" fill="#bd8b44">
+            <path d="M2 35Q23 30 36 10" stroke="#bd8b44" stroke-width="1.6" fill="none" />
+            <path
+              d="M11 32Q5 21 11 15Q17 23 11 32M20 27Q15 16 22 10Q27 19 20 27M29 19Q26 10 31 5Q35 11 29 19M34 13Q36 4 46 3Q45 11 34 13M28 21Q36 14 44 18Q40 24 28 21M18 28Q28 23 36 29Q27 33 18 28M8 34Q16 30 24 36Q16 40 8 34"
+            />
+          </svg>
+        </h1>
+        <div class="stats"></div>
+      </section>
+      <div id="starter"></div>
+      <section class="bar">
+        <div class="tabs" aria-label="阅读状态筛选"></div>
+        <div class="tools">
+          <label class="sort cats"><select id="cat" aria-label="按分类筛选"></select></label
+          ><label class="search" data-icon="search"
+            ><input
+              type="search"
+              id="query"
+              placeholder="搜索书名、作者"
+              aria-label="搜索书名、作者、推荐人或理由"
+          /></label>
+          <label class="sort"
+            ><select id="sort" aria-label="排序">
+              <option value="new">最近添加</option>
+              <option value="old">最早添加</option>
+              <option value="update">最近更新</option>
+              <option value="title">按书名</option>
+              <option value="author">按作者</option>
+            </select></label
+          >
+          <div class="views">
+            <button
+              data-view="grid"
+              title="网格视图"
+              aria-label="网格视图"
+              data-icon="grid"
+            ></button
+            ><button
+              data-view="list"
+              title="列表视图"
+              aria-label="列表视图"
+              data-icon="list"
+            ></button>
+          </div>
+        </div>
+      </section>
+      <div id="books"></div>
+      <footer></footer>
+    </main>
+    <div id="menu" hidden></div>
+    <div id="toast" role="status" hidden></div>
+    <dialog aria-labelledby="modalTitle"></dialog>
+    <input type="file" id="backup" accept=".json,application/json" hidden />
+    <noscript>请启用 JavaScript 以使用本地书架。</noscript>
+    <script src="src/catalog.js"></script>
+    <script src="src/library.js"></script>
+    <script src="src/app.js"></script>
+  </body>
+</html>

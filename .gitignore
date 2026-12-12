@@ -1,0 +1,20 @@
+# Build output and development tools
+/dist/
+node_modules/
+*.log
+.env
+.env.*
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Local deployments and personal exports
+.openai/
+*.tar
+*.zip
+*.json
+!package.json
+!package-lock.json
+/backups/
+/private/
