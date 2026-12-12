@@ -937,5 +937,6 @@
       alert('无法导入。请选择从「页间」导出的完整 JSON 备份文件。');
     }
   };
+  createLandscape().mount({ $, $$, dialog, modal, toast });
   render();
 })();

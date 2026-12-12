@@ -8,24 +8,32 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const read = (file, encoding = 'utf8') => readFile(join(root, file), encoding);
 const license = await read('LICENSE');
 let html = await read('index.html');
-let css = await read('assets/style.css');
 
-for (const [match, asset] of css.matchAll(/url\(["']?\.\/([\w-]+\.webp)["']?\)/g)) {
-  const bytes = await read('assets/' + asset, 'base64');
-  css = css.replace(match, () => 'url(data:image/webp;base64,' + bytes + ')');
+async function inlineImages(text, pattern) {
+  for (const [match, asset] of text.matchAll(pattern)) {
+    const bytes = await read('assets/' + asset, 'base64');
+    text = text.replace(match, () => "'data:image/webp;base64," + bytes + "'");
+  }
+  return text;
 }
-if (/url\((?!data:)/.test(css)) throw Error('Unbundled image in the stylesheet');
-html = html.replace(
-  /<link\s+rel="stylesheet"\s+href="assets\/style\.css"\s*\/?>/,
-  () => '<style>\n' + css + '</style>',
-);
+
+for (const [tag, path] of html.matchAll(
+  /<link rel="stylesheet" href="(assets\/[\w-]+\.css)"\s*\/?>/g,
+)) {
+  const css = await inlineImages(await read(path), /["']?\.\/([\w-]+\.webp)["']?/g);
+  if (/url\((?!["']?data:)/.test(css)) throw Error('Unbundled image in ' + path);
+  html = html.replace(tag, () => '<style>\n' + css + '</style>');
+}
 for (const [match, path] of html.matchAll(/<script src="(src\/[\w-]+\.js)"><\/script>/g)) {
-  const code = await read(path);
+  const code = await inlineImages(
+    await read(path),
+    /["']assets\/((?:scenery\/)?[\w-]+\.webp)["']/g,
+  );
   new Script(code, { filename: path });
   if (/<\/script/i.test(code)) throw Error('Unexpected closing script tag in ' + path);
   html = html.replace(match, () => '<script>\n' + code + '</script>');
 }
-if (/<script\s+src|<link\s+rel="stylesheet"/i.test(html))
+if (/<script\s+src|<link\s+rel="stylesheet"|assets\/[\w/-]+\.webp/i.test(html))
   throw Error('Unexpected external resources');
 html = html.replace(/<!doctype html>/i, () => '<!DOCTYPE html>\n<!--\n' + license + '-->');
 await mkdir(join(root, 'dist'), { recursive: true });

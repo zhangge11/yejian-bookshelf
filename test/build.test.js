@@ -13,9 +13,15 @@ test('offline build contains the source scripts, images and license', () => {
   assert.match(html, /MIT License/);
   assert.doesNotMatch(html, /<script\s+src=|<link\s+rel="stylesheet"|@import/);
   const scripts = Array.from(html.matchAll(/<script>([\s\S]*?)<\/script>/g), (match) => match[1]);
-  assert.equal(scripts.length, 3);
+  assert.equal(scripts.length, 4);
   new Script(scripts.join('\n'));
-  for (const asset of ['landscape', 'covers-1', 'covers-2']) {
+  const assets = ['landscape', 'covers-1', 'covers-2'];
+  for (const season of ['spring', 'summer', 'autumn', 'winter']) {
+    for (const time of ['', '-morning', '-day', '-night']) assets.push('scenery/' + season + time);
+  }
+  assert.equal(html.match(/data:image\/webp;base64,/g).length, assets.length);
+  assert.doesNotMatch(html, /assets\/[\w/-]+\.webp/);
+  for (const asset of assets) {
     const bytes = readFileSync(join(root, 'assets', asset + '.webp'));
     assert.ok(html.includes('data:image/webp;base64,' + bytes.toString('base64')));
   }

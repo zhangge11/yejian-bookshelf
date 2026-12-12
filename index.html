@@ -10,8 +10,47 @@
       content="页间是一款离线可用的个人书架。整理书单、收藏推荐、记录笔记，安排阅读计划。"
     />
     <link rel="stylesheet" href="assets/style.css" />
+    <link rel="stylesheet" href="assets/landscape.css" />
   </head>
   <body>
+    <div id="paper" aria-hidden="true">
+      <svg viewBox="0 0 1440 240" preserveAspectRatio="none" fill="currentColor">
+        <path
+          opacity=".48"
+          d="M0 22 Q62 36 75 46T147 60L230 96Q278 118 366 110T512 136L595 138Q685 124 752 137T902 114L975 119Q1064 103 1106 88T1192 84Q1303 49 1351 54L1440 24V240H0Z"
+        />
+        <path
+          opacity=".5"
+          d="M0 66Q112 98 138 92L221 115L286 120Q348 150 401 152T497 159Q576 174 663 170T928 136Q970 115 1090 129L1200 98L1295 91Q1377 63 1440 64V240H0Z"
+        />
+        <path
+          opacity=".59"
+          d="M0 118Q56 117 137 154L280 194L392 212L163 210L0 230ZM1440 112L1376 111Q1309 131 1290 140T1198 155L1076 192L971 203L1235 201L1440 233Z"
+        />
+        <path
+          opacity=".8"
+          d="M0 197Q99 193 213 222L294 240H0ZM1440 178Q1354 211 1256 211L1139 240H1440Z"
+        />
+      </svg>
+    </div>
+    <div id="foliage" aria-hidden="true">
+      <div class="specks">
+        <svg viewBox="0 0 44 84" fill="currentColor">
+          <path
+            d="M16 14Q16 25 24 26Q16 27 16 38Q15 27 8 26Q15 25 16 14M34 44Q34 51 39 51Q34 52 34 59Q33 52 29 51Q33 51 34 44"
+          />
+          <circle cx="34" cy="5" r="1.5" />
+          <circle cx="12" cy="77" r="2" />
+        </svg>
+        <svg viewBox="0 0 48 95" fill="currentColor">
+          <path
+            d="M23 51Q24 65 32 65Q24 66 23 79Q22 66 14 65Q22 65 23 51M11 7Q12 15 17 15Q12 16 11 24Q11 16 6 15Q11 15 11 7"
+          />
+          <circle cx="34" cy="31" r="2" />
+          <circle cx="7" cy="87" r="1.3" />
+        </svg>
+      </div>
+    </div>
     <header>
       <div class="wrap">
         <button class="brand" data-page="all" aria-label="页间首页">
@@ -36,6 +75,13 @@
     </header>
     <main class="wrap">
       <section class="hero">
+        <img id="sky" alt="" fetchpriority="high" />
+        <button
+          id="changeScene"
+          type="button"
+          aria-haspopup="dialog"
+          aria-label="切换风景"
+        ></button>
         <h1>
           <span id="heading">我的书架</span
           ><svg width="46" height="38" viewBox="0 0 48 40" fill="#bd8b44">
@@ -94,6 +140,7 @@
     <noscript>请启用 JavaScript 以使用本地书架。</noscript>
     <script src="src/catalog.js"></script>
     <script src="src/library.js"></script>
+    <script src="src/landscape.js"></script>
     <script src="src/app.js"></script>
   </body>
 </html>

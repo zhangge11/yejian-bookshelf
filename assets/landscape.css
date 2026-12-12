@@ -1,0 +1,800 @@
+/* The hero and the page margins share a season, independent of the current shelf tab. */
+:root {
+  --paper: #fbf8ef;
+  --mist: #abc7b2;
+  --sun: #f4d293;
+  --emblem: #b6823a;
+  --surface: #fffef9;
+  --cloud: #f5f4ea;
+  --glass: #fffefac7;
+  --green: #265b47;
+  --hero-ink: #293f34;
+  --hero-paper: #f9eed9;
+  --on-green: #fff;
+  --title-size: clamp(2.05rem, 3.1vw, 2.65rem);
+}
+:root[data-season='spring'] {
+  --paper: #fbf6f1;
+  --mist: #adc7b7;
+  --sun: #efafba;
+  --emblem: #b96573;
+  --hero-paper: #fff0e5;
+}
+:root[data-season='summer'] {
+  --paper: #f5f8f1;
+  --mist: #99ced0;
+  --sun: #d5df8f;
+  --emblem: #869c45;
+  --hero-paper: #f4f6dd;
+}
+:root[data-season='autumn'] {
+  --paper: #fbf6ed;
+  --mist: #c6b387;
+  --sun: #f1af67;
+  --emblem: #ad572f;
+  --hero-paper: #fceed5;
+}
+:root[data-season='winter'] {
+  --paper: #f2f6f8;
+  --mist: #88b0cb;
+  --sun: #bdd5da;
+  --emblem: #718fac;
+  --hero-paper: #e8f2f8;
+}
+:root[data-period='morning'] {
+  --hero-paper: #fdf1df;
+  --sun: #f5b98c;
+}
+:root[data-scene='original'] {
+  --hero-paper: #fcf0d5;
+  --paper: #fbf8ef;
+  --emblem: #bd8b44;
+  --mist: #a3b59d;
+  --sun: #f1cb82;
+}
+:root[data-period='night'] {
+  color-scheme: dark;
+  --paper: #152532;
+  --mist: #427393;
+  --sun: #375767;
+  --ink: #f1f0e6;
+  --grey: #b3c5ce;
+  --line: #39505e;
+  --emblem: #f9d286;
+  --surface: #203442;
+  --cloud: #2b4251;
+  --glass: #1c303ee6;
+  --green: #a5dcc7;
+  --on-green: #112e2a;
+  --hero-ink: #fff4d9;
+  --hero-paper: #152f4b;
+}
+:root[data-scene='spring-night'] {
+  --hero-paper: #2c3156;
+  --paper: #22283b;
+  --mist: #6e6b96;
+  --sun: #895f74;
+  --surface: #2b344a;
+  --cloud: #364059;
+  --line: #45516b;
+}
+:root[data-scene='summer-night'] {
+  --hero-paper: #123946;
+  --paper: #0f292e;
+  --mist: #386c65;
+  --sun: #255866;
+  --surface: #1b383e;
+  --cloud: #22444b;
+  --line: #35565c;
+}
+:root[data-scene='autumn-night'] {
+  --hero-paper: #292e51;
+  --paper: #252739;
+  --mist: #66617b;
+  --sun: #805c50;
+  --surface: #323448;
+  --cloud: #3d4056;
+  --line: #514e63;
+}
+
+body {
+  min-height: 100vh;
+  isolation: isolate;
+}
+header {
+  background: var(--glass);
+  border-color: color-mix(in srgb, var(--mist) 27%, var(--surface));
+}
+#paper,
+#foliage {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: -1;
+}
+#paper {
+  background:
+    radial-gradient(
+      ellipse 65% 62% at 98% 5%,
+      color-mix(in srgb, var(--sun) 35%, transparent),
+      transparent
+    ),
+    radial-gradient(
+      ellipse 57% 78% at -5% 55%,
+      color-mix(in srgb, var(--mist) 27%, transparent),
+      transparent
+    ),
+    radial-gradient(
+      ellipse 45% 58% at 100% 110%,
+      color-mix(in srgb, var(--mist) 23%, transparent),
+      transparent
+    );
+}
+#paper:after,
+.hero:after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.09;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 160 160' width='160' height='160' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence baseFrequency='.72' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Cpath fill='%23fff' filter='url%28%23n%29' opacity='.95' d='M0 0h160v160H0z'/%3E%3C/svg%3E");
+}
+#paper svg {
+  position: absolute;
+  width: 100%;
+  height: clamp(140px, 28vh, 320px);
+  bottom: 0;
+  color: var(--mist);
+  opacity: 0.36;
+}
+#foliage {
+  --size: clamp(130px, calc(50vw - 466px), 344px);
+}
+#foliage:before,
+#foliage:after {
+  content: '';
+  position: absolute;
+  width: var(--size);
+  aspect-ratio: 1;
+  background: var(--sprig) center/contain no-repeat;
+  opacity: 0.74;
+}
+#foliage:before {
+  top: 66px;
+  left: calc(-0.18 * var(--size));
+  transform: rotate(16deg);
+}
+#foliage:after {
+  bottom: 6vh;
+  right: calc(-0.26 * var(--size));
+  transform: scaleX(-1) rotate(12deg);
+  opacity: 0.54;
+}
+#foliage .specks {
+  position: absolute;
+  inset: 0;
+  opacity: 0.65;
+  color: var(--emblem);
+}
+#foliage .specks svg {
+  position: absolute;
+  width: clamp(22px, 3vw, 48px);
+  height: auto;
+}
+#foliage .specks svg:first-child {
+  left: 1.1%;
+  top: 51%;
+}
+#foliage .specks svg:last-child {
+  right: 1%;
+  top: 29%;
+  transform: rotate(-17deg);
+}
+[data-edges='off'] #foliage,
+[data-edges='off'] #paper svg {
+  display: none;
+}
+[data-period='night'] #paper:after {
+  opacity: 0.042;
+}
+[data-period='night'] #paper svg {
+  opacity: 0.39;
+}
+[data-period='night'] #foliage:before,
+[data-period='night'] #foliage:after {
+  opacity: 0.58;
+}
+
+.hero {
+  height: clamp(208px, 21.6vw, 268px);
+  background: var(--hero-paper);
+  color: var(--hero-ink);
+  margin-top: 26px;
+  padding-left: 4.4%;
+  border-radius: 19px;
+  box-shadow: 0 5px 18px #3d45380b;
+}
+.hero:after {
+  z-index: -1;
+  opacity: 0.085;
+}
+#sky {
+  position: absolute;
+  inset: 0 0 0 auto;
+  height: 100%;
+  width: 81%;
+  object-fit: cover;
+  object-position: 88% 54%;
+  z-index: -2;
+  mask-image: linear-gradient(90deg, transparent 0%, #0002 11%, #000b 26%, #000 39%);
+  pointer-events: none;
+}
+[data-scene='original'] #sky {
+  object-position: 87% 59%;
+}
+#changeScene {
+  align-self: flex-start;
+  color: currentColor;
+  font-size: 0.83rem;
+  letter-spacing: 0.035em;
+  gap: 7px;
+  background: color-mix(in srgb, white 38%, transparent);
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  border-radius: 30px;
+  min-height: 32px;
+  padding: 3px 11px;
+  margin-bottom: 13px;
+}
+#changeScene:hover {
+  background: color-mix(in srgb, white 62%, transparent);
+  border-color: currentColor;
+}
+.hero h1 {
+  font-size: var(--title-size);
+  line-height: 1.26;
+  letter-spacing: 0.08em;
+}
+.hero h1 svg {
+  fill: var(--emblem);
+}
+.hero h1 svg path:first-child {
+  stroke: var(--emblem);
+}
+.stats {
+  margin-top: 17px;
+}
+.stats span,
+.stats b {
+  color: var(--hero-ink);
+}
+.stats span + span:before {
+  background: currentColor;
+  opacity: 0.27;
+}
+.stats span {
+  font-size: 0.92rem;
+}
+.stats b {
+  font-size: 1.58rem;
+}
+.hero,
+.recs.grid .book,
+.starter {
+  outline: 1px solid color-mix(in srgb, var(--ink) 5%, transparent);
+  outline-offset: -1px;
+}
+.recs.grid .book {
+  border-color: transparent;
+  background: var(--surface);
+  box-shadow: 0 4px 14px #36493c09;
+  transition: box-shadow 0.18s;
+}
+.recs.grid .book:hover {
+  box-shadow: 0 7px 20px #333c3112;
+}
+#books.list {
+  padding: 0 20px;
+  border-radius: 15px;
+  background: var(--glass);
+}
+#books.list .book:last-child {
+  border-bottom: 0;
+}
+.primary,
+.tabs .active,
+.mini:hover {
+  color: var(--on-green);
+}
+footer {
+  color: var(--grey);
+  padding-bottom: 24px;
+  margin-bottom: 0;
+}
+footer:before,
+footer:after {
+  content: '';
+  height: 1px;
+  width: clamp(20px, 6vw, 78px);
+  background: linear-gradient(to right, transparent, var(--emblem));
+  opacity: 0.57;
+}
+footer:after {
+  transform: rotate(180deg);
+}
+
+/* Moonlight uses soft warm whites for type, with a cool wash over the page. */
+[data-period='night']
+  :is(.brand, .starter h3, .link, .mini, .joined, .name:hover, nav .active, .views .active) {
+  color: var(--green);
+}
+[data-period='night'] .brand svg {
+  fill: var(--green);
+}
+[data-period='night']
+  :is(
+    dialog,
+    .mhead,
+    #menu,
+    .views,
+    .search,
+    .sort,
+    .plain,
+    .field,
+    .statuses span,
+    .status option
+  ) {
+  background: var(--surface);
+  color: var(--ink);
+  border-color: var(--line);
+}
+[data-period='night'] input::placeholder {
+  color: var(--grey);
+  opacity: 1;
+}
+[data-period='night']
+  :is(.actions, .views button, .tabs button:not(.active), .icon, .starter p, footer) {
+  color: var(--grey);
+}
+[data-period='night'] :is(.reason, .goal, .recs .reason) {
+  color: #d2dfe3;
+}
+[data-period='night']
+  :is(
+    .starter,
+    #upload,
+    .s0,
+    .views .active,
+    .tabs button:hover:not(.active),
+    .icon:hover,
+    .views button:hover,
+    .plain:hover,
+    #menu button:hover
+  ) {
+  background: var(--cloud);
+  color: var(--ink);
+}
+[data-period='night'] :is(.tag, .s1, .note) {
+  color: #ffda99;
+  background: #594536;
+}
+[data-period='night'] :is(.dates, .source) {
+  color: #f6d395;
+}
+[data-period='night'] :is(.s2, .mini, .statuses input:checked + span) {
+  background: #294e49;
+  color: #b3e6ce;
+}
+[data-period='night'] .statuses input:checked + span {
+  border-color: var(--green);
+}
+[data-period='night'] :is(.primary, .tabs .active, .mini:hover) {
+  color: var(--on-green);
+  background: var(--green);
+}
+[data-period='night'] :is(.primary, .mini):hover {
+  background: #c4eedf;
+}
+[data-period='night'] .red {
+  color: #ffaca6;
+}
+[data-period='night'] button:hover:not(.primary, .tabs .active, .danger, .mini, #changeScene) {
+  color: var(--green);
+}
+[data-period='night'] #changeScene {
+  background: #071c3252;
+  border-color: #fff5;
+}
+[data-period='night'] #changeScene:hover {
+  background: #fff2;
+  border-color: #fffc;
+}
+[data-period='night'] .recs.grid .book {
+  border-color: #fff1;
+  box-shadow: 0 6px 20px #07172524;
+}
+[data-period='night'] #books.list {
+  background: var(--surface);
+}
+[data-period='night'] dialog::backdrop {
+  background: #030d187d;
+}
+[data-period='night'] #toast {
+  background: #294e49;
+  color: white;
+  border: 1px solid #94ceb4;
+}
+/* Theme picker */
+dialog:has(#landscapes) {
+  width: min(560px, 94%);
+  scroll-padding-top: 82px;
+}
+dialog:has(#landscapes) .inner {
+  padding-top: 17px;
+}
+.follow,
+.landOption {
+  position: relative;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  overflow: hidden;
+  min-width: 0;
+}
+.follow {
+  display: flex;
+  padding: 10px 13px;
+  width: 100%;
+  gap: 9px;
+  justify-content: flex-start;
+  background: var(--surface);
+}
+.follow b {
+  font-weight: 600;
+  font-size: 0.96rem;
+  white-space: nowrap;
+}
+#localScene {
+  font-size: 0.84rem;
+  color: var(--grey);
+  margin-left: auto;
+}
+#landscapes .muted {
+  line-height: 1.65;
+  margin: 9px 0 17px;
+  font-size: 0.84rem;
+}
+#landscapes i {
+  background: var(--green);
+  color: var(--on-green);
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+#landscapes button:not([aria-pressed='true']) i {
+  display: none;
+}
+#landscapes button[aria-pressed='true'],
+#landscapes button:hover {
+  border-color: var(--green);
+  box-shadow: 0 0 0 1px var(--green);
+}
+#landscapes button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--green) 10%, var(--surface));
+  color: var(--green);
+}
+.pickTitle {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+}
+.pickTitle h3 {
+  font-size: 1rem;
+  letter-spacing: 0.03em;
+}
+.pickTitle label {
+  font-size: 0.88rem;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  cursor: pointer;
+  color: var(--grey);
+}
+#edgeToggle {
+  accent-color: var(--green);
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+.collection {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.landOption {
+  flex-direction: column;
+  gap: 0;
+  background: var(--surface);
+  font-size: 0.855rem;
+}
+.landOption i {
+  position: absolute;
+  right: 6px;
+  top: 6px;
+  box-shadow: 0 2px 6px #0002;
+}
+.landOption span {
+  padding: 4px 0;
+  line-height: 1.45;
+}
+.landOption img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 2.66;
+  object-fit: cover;
+  object-position: right 55%;
+}
+.landOption[data-pick='original'] {
+  grid-column: 1/-1;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 22px;
+  justify-content: normal;
+  padding-right: 32px;
+}
+.landOption[data-pick='original'] img {
+  height: 48px;
+  aspect-ratio: auto;
+}
+@media (max-width: 1100px) {
+  .hero {
+    height: clamp(200px, 22vw, 238px);
+  }
+  #sky {
+    width: 83%;
+    object-position: 85% 52%;
+  }
+  .stats b {
+    font-size: 1.4rem;
+  }
+  .stats span {
+    font-size: 0.89rem;
+  }
+  #foliage {
+    --size: 112px;
+  }
+}
+@media (max-width: 900px) {
+  #sky {
+    width: 78%;
+    object-position: 85% 50%;
+    mask-image: linear-gradient(90deg, transparent 4%, #0002 18%, #000 43%);
+  }
+  .stats b {
+    font-size: 1.25rem;
+  }
+  .stats span {
+    font-size: 0.85rem;
+  }
+  .stats span + span:before {
+    margin: 0 8px;
+  }
+}
+@media (max-width: 760px) {
+  .hero {
+    height: 183px;
+    margin-top: 18px;
+    border-radius: 16px;
+  }
+  .hero h1 {
+    font-size: 1.74rem;
+    gap: 7px;
+  }
+  .hero h1 svg {
+    width: 30px;
+    height: 27px;
+  }
+  .stats {
+    margin-top: 12px;
+    gap: 7px 15px;
+  }
+  .stats span {
+    font-size: 0.84rem;
+  }
+  .stats span b {
+    font-size: 1.15rem;
+  }
+  #changeScene {
+    font-size: 0.78rem;
+    gap: 5px;
+    min-height: 30px;
+    padding: 2px 9px;
+    margin-bottom: 10px;
+  }
+  #sky {
+    width: 83%;
+    object-position: 83% 50%;
+    mask-image: linear-gradient(90deg, transparent, #0003 19%, #000 42%);
+  }
+  #foliage:before {
+    top: 90px;
+  }
+  #foliage {
+    --size: 92px;
+  }
+  #foliage .specks {
+    display: none;
+  }
+  #books.list {
+    padding: 0 12px;
+  }
+  footer {
+    font-size: 0.8rem;
+    margin-top: 34px;
+  }
+}
+@media (max-width: 540px) {
+  .hero {
+    height: 174px;
+    padding-left: 5%;
+  }
+  .hero h1 {
+    font-size: 1.56rem;
+  }
+  .hero h1 svg {
+    width: 26px;
+  }
+  #sky,
+  [data-scene='original'] #sky {
+    width: 78%;
+    object-position: 85% 52%;
+    mask-image: linear-gradient(90deg, transparent 8%, #0003 21%, #000e 45%, #000 54%);
+  }
+  #changeScene {
+    font-size: 0.76rem;
+  }
+  .stats {
+    gap: 8px 11px;
+  }
+  .stats span {
+    font-size: 0.8rem;
+  }
+  .stats span b {
+    font-size: 1.05rem;
+  }
+  #foliage {
+    --size: 76px;
+  }
+  #foliage:after {
+    bottom: 11vh;
+  }
+  .collection {
+    gap: 7px;
+  }
+  .landOption {
+    font-size: 0.8rem;
+    border-radius: 8px;
+  }
+  .landOption img {
+    aspect-ratio: 1.95;
+  }
+  .follow {
+    gap: 6px;
+    padding: 10px 9px;
+  }
+  .follow b {
+    font-size: 0.91rem;
+  }
+  #localScene {
+    font-size: 0.77rem;
+  }
+  #landscapes i {
+    width: 17px;
+    height: 17px;
+  }
+  #landscapes .muted {
+    font-size: 0.8rem;
+    margin: 8px 0 13px;
+  }
+  .landOption[data-pick='original'] {
+    padding-right: 26px;
+    gap: 14px;
+  }
+  #paper svg {
+    height: 120px;
+  }
+  #books.list {
+    padding: 0 9px;
+  }
+}
+@media (max-width: 375px) {
+  .hero {
+    height: 162px;
+  }
+  .hero h1 {
+    font-size: 1.37rem;
+  }
+  .hero h1 svg {
+    width: 21px;
+  }
+  #sky,
+  [data-scene='original'] #sky {
+    object-position: 83% 52%;
+  }
+  .stats {
+    gap: 7px 9px;
+  }
+  .stats span {
+    font-size: 0.745rem;
+  }
+  #localScene {
+    font-size: 0.72rem;
+  }
+  .follow > svg {
+    display: none;
+  }
+  #landscapes button {
+    font-size: 0.79rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+  }
+}
+
+/* Use the new text colors on the first painted frame, even on the night palette. */
+button {
+  transition-property: transform, border-color, box-shadow;
+}
+@media (max-height: 775px) and (min-width: 541px) {
+  dialog:has(#landscapes) .mhead {
+    padding-block: 14px 12px;
+  }
+  dialog:has(#landscapes) .inner {
+    padding-block: 14px 16px;
+  }
+  .landOption img {
+    aspect-ratio: 3.12;
+  }
+  .landOption span {
+    padding-block: 3px;
+  }
+  .landOption[data-pick='original'] img {
+    height: 44px;
+  }
+  #landscapes .muted {
+    margin: 7px 0 11px;
+  }
+  .collection {
+    gap: 8px;
+  }
+}
+@media (max-width: 380px) {
+  .hero .stats {
+    gap: 8px;
+  }
+  #sky,
+  [data-scene='original'] #sky {
+    mask-image: linear-gradient(90deg, transparent 10%, #0003 29%, #000e 53%, #000 63%);
+  }
+}
+@media (max-width: 355px) {
+  .hero h1 svg {
+    display: none;
+  }
+  .hero .stats {
+    gap: 8px 6px;
+  }
+  .hero .stats b {
+    font-size: 1rem;
+  }
+  .hero .stats span {
+    font-size: 0.72rem;
+  }
+}

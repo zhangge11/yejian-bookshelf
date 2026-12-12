@@ -4,7 +4,7 @@
 
 **[下载单文件版](https://github.com/zhangge11/yejian-bookshelf/releases/latest/download/yejian.html)** · [查看版本记录](https://github.com/zhangge11/yejian-bookshelf/releases) · [报告问题](https://github.com/zhangge11/yejian-bookshelf/issues)
 
-![山坡上，一位读者和猫坐在树下，远处是湖泊与群山](assets/landscape.webp)
+![冬夜，读者和白猫在木屋前看书，远处是雪山和湖面的灯火](assets/scenery/winter-night.webp)
 
 ## 从第一本书开始
 
@@ -15,6 +15,16 @@
 3. 在 **阅读计划** 中自定起止日期和目标。想从现成的安排开始，可以打开「慢读计划」，勾选感兴趣的书，每本预留两周。保存计划会同时将选中的书加入书架。
 
 例如，想在周末读《时间简史》，可以把目标写成「读完关于黑洞的章节，记下一个还没想明白的问题」。以后搜「黑洞」也能找回这项计划。
+
+## 四季风景
+
+春樱、夏荷、秋枫、冬雪各有清晨、白天和夜晚三幅插画。默认跟随设备的本地时间，每年 3、6、9、12 月的第一天换季，每天 05:00、11:00、18:00 换景。夜晚还会切换成深色界面。
+
+| 春樱 · 清晨 | 夏荷 · 白天 | 秋枫 · 夜晚 |
+| --- | --- | --- |
+| ![春日湖畔](assets/scenery/spring-morning.webp) | ![夏日荷塘](assets/scenery/summer-day.webp) | ![秋夜枫树](assets/scenery/autumn-night.webp) |
+
+点横幅左上角的季节名称，就能固定一幅风景，或选回最初的「树下读书」。想恢复自动换景，点「跟随时间」。取消勾选「页边装饰」可以隐藏枝叶、星点和远山。外观偏好单独保存在当前浏览器，不随书单备份迁移。
 
 ## 保存与换设备
 
@@ -52,7 +62,8 @@ node scripts/build.mjs
 | [src/catalog.js](src/catalog.js) | 内置书目、分类、推荐理由和封面编号 |
 | [src/library.js](src/library.js) | 数据校验、旧备份迁移、筛选排序和日期计算 |
 | [src/app.js](src/app.js) | 页面交互、表单、本地保存和备份 |
-| [assets/](assets/) | 响应式样式、横幅和书封插图 |
+| [src/landscape.js](src/landscape.js) | 季节和时段计算、风景选择与外观偏好 |
+| [assets/](assets/) | 响应式样式、四季插画、页边装饰和书封 |
 | [scripts/build.mjs](scripts/build.mjs) | 把样式、脚本、图片和许可证写入一个 HTML 文件 |
 | [test/](test/) | 自动化测试 |
 
