@@ -10,6 +10,7 @@
     planFor,
     filterBooks,
     restorePicks,
+    shelveBooks,
   } = createLibrary(catalog);
   const $ = (q) => document.querySelector(q),
     $$ = (q) => [...document.querySelectorAll(q)];
@@ -22,6 +23,7 @@
     search: 'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM15 15l6 6',
     grid: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
     list: 'M4 5h1M4 12h1M4 19h1M9 5h12M9 12h12M9 19h12',
+    right: 'M9 5l7 7-7 7',
     down: 'M6 9l6 6 6-6',
     more: 'M4 12h.1M12 12h.1M20 12h.1',
     s0: 'M6 4Q6 3 7 3h10q1 0 1 1v17l-6-4-6 4Z',
@@ -104,6 +106,92 @@
       undo,
     );
   }
+  function shelfAction(b) {
+    return b.shelf
+      ? btn('locate', b.id, icon('s2', 15) + '已在书架' + icon('right', 14), 'mini locate')
+      : btn('join', b.id, icon('plus', 15) + '加入书架', 'mini');
+  }
+
+  function showOnShelf(book) {
+    if (!book?.shelf) return;
+    dialog.close();
+    go('all');
+    const tile = $$('#books .art').find((el) => el.dataset.id === book.id);
+    if (!tile) return;
+    tile.focus({ preventScroll: true });
+    tile.scrollIntoView({ block: 'center' });
+    tile.closest('article').classList.add('located');
+  }
+
+  function shelfOnlyButton(form, selection) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'plain shelfOnly';
+    button.textContent = '仅加入书架';
+    form.querySelector('.foot').classList.add('planFoot');
+    form.querySelector('#ok').before(button);
+    button.onclick = () => {
+      const { next, added } = shelveBooks(books, selection());
+      if (!added.length) return;
+      const msg =
+        added.length === 1
+          ? '《' + added[0].title + '》已加入书架'
+          : '已加入书架 ' + added.length + ' 本';
+      if (saveSet(next, msg, true)) showOnShelf(added[0]);
+    };
+    return button;
+  }
+
+  // Individual additions keep the selection and date fields open for further planning.
+  function addShelfChoices(form, rows, candidates) {
+    const items = rows.map((row, index) => {
+      const book = candidates[index];
+      const checkbox = row.querySelector('input');
+      const group = document.createElement('div');
+      group.className = 'planPick';
+      const action = document.createElement('button');
+      action.type = 'button';
+      row.before(group);
+      group.append(row, action);
+      return { book, checkbox, action };
+    });
+    const selected = () => items.filter((item) => item.checkbox.checked).map((item) => item.book);
+    const bulk = shelfOnlyButton(form, selected);
+    const live = document.createElement('p');
+    live.setAttribute('role', 'status');
+    live.className = 'shelfMessage';
+    bulk.parentElement.before(live);
+    function refresh() {
+      for (const { book, action } of items) {
+        const onShelf = !!find(book.id)?.shelf;
+        if (action.dataset.onShelf === String(onShelf)) continue;
+        action.dataset.onShelf = String(onShelf);
+        action.disabled = onShelf;
+        action.className = onShelf ? 'joined' : 'mini';
+        action.innerHTML = onShelf ? icon('s2', 14) + '已在书架' : icon('plus', 14) + '加入书架';
+        action.setAttribute(
+          'aria-label',
+          (onShelf ? '已在书架' : '加入书架') + '《' + book.title + '》',
+        );
+      }
+      bulk.disabled = !selected().some((book) => !find(book.id)?.shelf);
+    }
+    for (const { book, action } of items) {
+      action.onclick = () => {
+        const { next, added } = shelveBooks(books, [book]);
+        if (!added.length || !commit(next)) return;
+        render();
+        live.textContent = '《' + book.title + '》已加入书架';
+        form.querySelector('#cancel').textContent = '完成';
+        form.dispatchEvent(new Event('input'));
+      };
+    }
+    form.addEventListener('input', refresh);
+    form.addEventListener('change', refresh);
+    refresh();
+    return refresh;
+  }
+
   function join(b) {
     if (!b.shelf)
       update(b, { shelf: true, added: Date.now() }, '《' + b.title + '》已加入书架', true);
@@ -340,7 +428,7 @@
             ? btn('detail', id, icon('s2', 15) + '已在书架', 'joined')
             : btn('join', id, icon('plus', 15) + '加入书架', 'mini'))
         : plan
-          ? statusBox(b) + btn('schedule', id, '编辑计划', 'link')
+          ? statusBox(b) + shelfAction(b) + btn('schedule', id, '编辑计划', 'link')
           : statusBox(b) + more) +
       '</div></article>'
     );
@@ -488,6 +576,7 @@
         esc(b.category) +
         '</span>' +
         (b.shelf ? statusBox(b) : '') +
+        (page === 'plan' && b.shelf ? shelfAction(b) : '') +
         '</div></div></div>' +
         block('推荐理由' + (b.source ? ' · ' + b.source : ''), b.reason) +
         block('阅读笔记', b.notes) +
@@ -514,6 +603,8 @@
     if (action) {
       const b = find(id);
       switch (action) {
+        case 'locate':
+          return showOnShelf(b);
         case 'join':
           return join(b);
         case 'edit':
@@ -756,7 +847,7 @@
               '</option>',
           )
           .join('') +
-        '</select></label><p class="muted" id="joinNote">保存后会将这本推荐书加入书架。</p><div class="dategrid">' +
+        '</select></label><p class="muted" id="joinNote">可直接加入书架。保存计划也会自动加入书架。</p><div class="dategrid">' +
         dateInput('开始日期', 'start', start) +
         dateInput('目标日期', 'end', book?.plan?.end || shift(start, 13)) +
         '</div><label class="group">阅读目标<textarea class="field" rows="3" id="goal" placeholder="例如，读完感兴趣的章节，记下一个新问题">' +
@@ -767,7 +858,10 @@
     );
     const select = $('#choice'),
       end = $('#end');
-    select.onchange = () => ($('#joinNote').hidden = find(select.value).shelf);
+    const shelfOnly = shelfOnlyButton($('#schedule'), () => [find(select.value)]);
+    select.onchange = () => {
+      shelfOnly.hidden = $('#joinNote').hidden = find(select.value).shelf;
+    };
     select.onchange();
     $('#start').onchange = () => {
       if ($('#start').value && $('#start').value > end.value)
@@ -787,7 +881,7 @@
             added: b.shelf ? b.added : Date.now(),
             plan: { start: $('#start').value, end: end.value, goal: $('#goal').value.trim() },
           },
-          '阅读计划已保存',
+          b.shelf ? '阅读计划已保存' : '已保存计划并加入书架',
           true,
         )
       )
@@ -810,7 +904,7 @@
       .filter((o) => o.b);
     modal(
       '慢读计划',
-      '<form id="template"><p class="muted">每本留两周，按勾选顺序安排。可随时修改日期，已有计划和已读书籍会跳过。</p>' +
+      '<form id="template"><p class="muted">点「加入书架」可单独收藏。勾选多本后可仅加入书架，或按顺序每本安排两周。</p>' +
         dateInput('从哪天开始', 'start', localDay()) +
         '<div id="picks">' +
         picks
@@ -828,7 +922,7 @@
           )
           .join('') +
         '</div><p class="note" id="templateNote"></p>' +
-        foot('采用安排') +
+        foot('保存计划') +
         '</form>',
     );
     const start = $('#start');
@@ -844,13 +938,18 @@
         const plan = planFor(start.value, planned.size, goal);
         planned.set(b.id, plan);
         node.textContent = plan.start + ' 至 ' + plan.end;
-        if (!b.shelf) count++;
+        if (!find(b.id)?.shelf) count++;
       });
       $('#templateNote').textContent = planned.size
         ? '将安排 ' + planned.size + ' 本书，其中 ' + count + ' 本会新加入书架。'
         : '没有选中可安排的书。';
       $('#ok').disabled = !planned.size;
     }
+    addShelfChoices(
+      $('#template'),
+      $$('#picks label'),
+      picks.map((item) => item.b),
+    );
     $('#template').oninput = preview;
     preview();
     $('#cancel').onclick = () => dialog.close();
@@ -871,7 +970,7 @@
                 }
               : b,
           ),
-          '已添加 ' + planned.size + ' 项阅读计划',
+          '已保存 ' + planned.size + ' 项计划，书籍已在书架',
           true,
         )
       )

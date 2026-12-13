@@ -1381,3 +1381,144 @@ button:disabled {
     font-size: 0.75rem;
   }
 }
+
+/* Reading plans and the personal shelf */
+.plans .sides {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.plans .sides .link {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.plans .mini.locate {
+  padding: 4px 6px;
+}
+.plans .sides .mini {
+  font-size: 0.83rem;
+}
+.book.located:focus-within {
+  outline: 2px solid var(--green);
+  outline-offset: 5px;
+  border-radius: 8px;
+}
+.book.located .art:focus {
+  outline: none;
+}
+.planPick {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+}
+.planPick .check {
+  margin: 0;
+}
+.planPick .dates {
+  margin: 1px 0 0;
+  font-size: 0.82rem;
+}
+.planPick .dates:empty,
+.shelfMessage:empty {
+  display: none;
+}
+.planPick > button {
+  font-size: 0.84rem;
+  padding: 6px 8px;
+}
+.planPick .joined:disabled {
+  opacity: 1;
+}
+.shelfMessage {
+  color: var(--green);
+  font-size: 0.86rem;
+  overflow-wrap: anywhere;
+  margin-top: 6px;
+}
+.planFoot {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.planFoot button {
+  padding-inline: 12px;
+}
+.shelfOnly {
+  color: var(--green);
+}
+.planFoot .shelfOnly:not(:disabled) {
+  border-color: var(--green);
+  color: var(--green);
+}
+#template .planFoot {
+  margin-top: 12px;
+}
+#template #picks {
+  margin-top: 16px;
+}
+@media (max-width: 760px) {
+  .list.plans .sides {
+    left: 10px;
+    right: 10px;
+    gap: 6px;
+  }
+  .list.plans .book {
+    padding-bottom: 62px;
+  }
+  .list.plans .sides .link {
+    margin-left: 0;
+  }
+  .plans .sides .link {
+    font-size: 0.82rem;
+  }
+  .planPick > button {
+    padding: 6px;
+    font-size: 0.8rem;
+  }
+  .planPick .dates {
+    font-size: 0.78rem;
+  }
+}
+@media (max-width: 540px) {
+  .planFoot .plain,
+  .planFoot .primary {
+    font-size: 0.84rem;
+    padding: 7px 9px;
+    flex: auto;
+  }
+  .planFoot {
+    gap: 6px;
+  }
+  .planPick .muted {
+    font-size: 0.85rem;
+  }
+  .plans .sides .mini {
+    font-size: 0.8rem;
+    padding: 4px;
+  }
+  .plans .sides .status {
+    padding-left: 5px;
+  }
+  .plans .sides .status select {
+    padding-right: 20px;
+    padding-left: 3px;
+  }
+}
+@media (max-width: 360px) {
+  .plans .sides .mini svg:last-child,
+  .planPick button svg {
+    display: none;
+  }
+  .planFoot .plain,
+  .planFoot .primary {
+    padding-inline: 6px;
+  }
+  .planPick .dates {
+    font-size: 0.74rem;
+  }
+  .list.plans .sides {
+    left: 1px;
+    right: 1px;
+  }
+}

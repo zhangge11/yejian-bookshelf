@@ -150,6 +150,22 @@ function createLibrary(catalog) {
     return [...new Set(books.map((b) => b.category))].sort((a, b) => a.localeCompare(b, 'zh-CN'));
   }
 
+  // Use the current record, not a potentially stale copy from a planner dialog.
+  function shelveBooks(rows, selected, now = Date.now()) {
+    const pending = new Map(selected.map((book) => [book.id, book]));
+    const added = [];
+    const add = (book) => {
+      if (book.shelf) return book;
+      const item = { ...book, shelf: true, added: now, updated: now };
+      added.push(item);
+      return item;
+    };
+    const next = rows.map((book) => (pending.delete(book.id) ? add(book) : book));
+    // A built-in title removed from recommendations can still be picked in a template.
+    for (const missing of pending.values()) next.push(add(missing));
+    return { next, added };
+  }
+
   // The recommendation tab filters shelf membership instead of reading progress.
   function filterBooks(
     books,
@@ -190,6 +206,7 @@ function createLibrary(catalog) {
     restore,
     migrate,
     restorePicks,
+    shelveBooks,
     filterBooks,
     categoriesOf,
   };
