@@ -11,10 +11,13 @@
     filterBooks,
     restorePicks,
     shelveBooks,
+    readRecords,
+    completionPatch,
   } = createLibrary(catalog);
   const $ = (q) => document.querySelector(q),
     $$ = (q) => [...document.querySelectorAll(q)];
   const paths = {
+    quote: 'M10 6H4v8h5c0 3-1 4-4 5M20 6h-6v8h5c0 3-1 4-4 5',
     calendar: 'M3 5h18v16H3zM7 3v4M17 3v4M3 10h18M7 14h3M14 14h3M7 17h3',
     library: 'M4 4v16M8 4v16M12 4v16M16 5l4 14',
     star: 'M12 3l2.9 5.9 6.6 1-4.8 4.6 1.2 6.5-5.9-3.1L6.1 21l1.2-6.5-4.8-4.6 6.6-1z',
@@ -204,10 +207,10 @@
       ? '书籍和阅读记录仍会留在书架。'
       : shelf
         ? (b.plan ? '同时移出阅读计划。' : '') +
-          (b.rec ? '推荐、笔记和阅读状态会保留。' : '这本书及其笔记将被删除。')
+          (b.rec ? '推荐、笔记和阅读状态会保留。' : '这本书及其笔记、书评和金句将被删除。')
         : b.shelf
           ? '书架上的书和笔记会保留。'
-          : '该推荐将从列表中删除。';
+          : '该推荐及其笔记、书评和金句将被删除。';
     confirmAction(label, '《' + b.title + '》' + note, label, () => {
       if (plan) update(b, { plan: null }, '已移出计划', true);
       else if (shelf && b.rec) update(b, { shelf: false, plan: null }, '已移出书架', true);
@@ -421,6 +424,7 @@
       esc(b.author || '作者未填') +
       '</p>' +
       content +
+      recordSummary(b) +
       '</div><div class="sides">' +
       (rec
         ? tag +
@@ -561,6 +565,255 @@
     if (dialog.open) detail(b);
     else toast('已标为「' + states[status] + '」');
   });
+  function finishText(value) {
+    return value.replace('T', ' ').replaceAll('-', '.');
+  }
+  function recordSummary(b) {
+    if (!b.shelf || page !== 'all') return '';
+    const count = b.quotes?.length || 0;
+    const date = b.finishedAt
+      ? btn(
+          'finished',
+          b.id,
+          icon('calendar', 14) + finishText(b.finishedAt.slice(0, 10)),
+          'readDate',
+        )
+      : b.status === 2
+        ? btn('finished', b.id, icon('calendar', 14) + '补记读完时间', 'readDate')
+        : '';
+    const words = [b.review ? '书评' : '', count ? count + ' 条金句' : '']
+      .filter(Boolean)
+      .join(' · ');
+    const link = words ? btn('detail', b.id, icon('s1', 14) + words, 'readWords') : '';
+    return date || link ? '<div class="recordSummary">' + date + link + '</div>' : '';
+  }
+  function journalPanel(b) {
+    const list = b.quotes || [];
+    const when = b.finishedAt
+      ? '<time datetime="' + esc(b.finishedAt) + '">' + finishText(b.finishedAt) + '</time>'
+      : '';
+    const label = b.finishedAt && b.status !== 2 ? '上次读完' : '读完时间';
+    const review = b.review ? '<div class="reviewCopy">' + esc(b.review) + '</div>' : '';
+    const quotes = list
+      .map(
+        (q, i) =>
+          '<figure class="excerpt"><blockquote>' +
+          esc(q.text) +
+          '</blockquote><figcaption><span>' +
+          esc(q.location) +
+          '</span>' +
+          '<button class="journalLink" type="button" data-book="' +
+          b.id +
+          '" data-quote-index="' +
+          i +
+          '" aria-label="编辑第 ' +
+          (i + 1) +
+          ' 条金句">' +
+          icon('edit', 15) +
+          '编辑</button></figcaption></figure>',
+      )
+      .join('');
+    return (
+      '<section class="journal" aria-label="阅读记录">' +
+      '<div class="journalSection" id="finishedSection"><div class="journalHead"><h3>' +
+      icon('calendar', 17) +
+      label +
+      '</h3>' +
+      when +
+      btn('finished', b.id, b.finishedAt ? '修改时间' : '记录时间', 'journalLink') +
+      '</div></div>' +
+      '<div class="journalSection" id="reviewSection"><div class="journalHead"><h3>' +
+      icon('edit', 17) +
+      '我的书评</h3>' +
+      btn('review', b.id, b.review ? '编辑书评' : '写书评', 'journalLink') +
+      '</div>' +
+      review +
+      '</div>' +
+      '<div class="journalSection" id="quoteSection"><div class="journalHead"><h3>' +
+      icon('quote', 18) +
+      '金句摘录' +
+      (list.length ? '<small>' + list.length + ' 条</small>' : '') +
+      '</h3>' +
+      btn('quote', b.id, icon('plus', 15) + '摘录金句', 'journalLink') +
+      '</div>' +
+      quotes +
+      '</div></section>'
+    );
+  }
+  function finishFields(b) {
+    const [day, clock = ''] = (b.finishedAt || '').split('T');
+    return (
+      '<div class="finishedFields"><label class="group">读完日期<input class="field" id="finishDay" type="date" min="0001-01-01" max="9999-12-31" value="' +
+      esc(day) +
+      '"></label>' +
+      '<label class="group">具体时间 <span class="optional">选填</span><input class="field" id="finishClock" type="time" step="60" value="' +
+      esc(clock) +
+      '"></label></div>'
+    );
+  }
+  function readFinishFields() {
+    const day = $('#finishDay'),
+      clock = $('#finishClock');
+    day.setCustomValidity('');
+    if (!day.value && clock.value) day.setCustomValidity('请先选择读完日期。');
+    if (!day.reportValidity() || !clock.reportValidity()) return null;
+    return day.value + (clock.value ? 'T' + clock.value : '');
+  }
+  function resetFinishError() {
+    $('#finishDay').oninput = $('#finishClock').oninput = () =>
+      $('#finishDay').setCustomValidity('');
+  }
+  function setupBookDate(form, b, shelf) {
+    if (!shelf) return;
+    form.querySelector('.statuses').parentElement.insertAdjacentHTML('afterend', finishFields(b));
+    const group = form.querySelector('.finishedFields');
+    function showFields() {
+      const active = form.elements.progress.value === '2';
+      group.hidden = !active;
+      for (const input of group.querySelectorAll('input')) input.disabled = !active;
+    }
+    for (const input of form.querySelectorAll('[name=progress]')) input.onchange = showFields;
+    resetFinishError();
+    showFields();
+  }
+  function saveJournal(b, patch, section, message, index) {
+    const changed = { ...b, ...patch, updated: Date.now() };
+    if (!commit(books.map((old) => (old.id === b.id ? changed : old)))) return;
+    render();
+    detail(changed);
+    const area = $('#' + section + 'Section');
+    const target = index == null ? area : area.querySelectorAll('.excerpt')[index] || area;
+    const note = document.createElement('span');
+    note.setAttribute('role', 'status');
+    note.className = 'recordSaved';
+    note.textContent = message;
+    target.prepend(note);
+    setTimeout(() => note.remove(), 2700);
+    const action = target.querySelector('button');
+    if (action) action.focus({ preventScroll: true });
+    if (target.getBoundingClientRect().bottom > dialog.getBoundingClientRect().bottom)
+      target.scrollIntoView({ block: 'start' });
+  }
+  function journalEditor(b, kind, index) {
+    const quotes = b.quotes || [];
+    const quote = kind === 'quote' && index != null ? quotes[index] : null;
+    const date = kind === 'finished',
+      review = kind === 'review';
+    const title = date
+      ? '读完时间'
+      : review
+        ? b.review
+          ? '编辑书评'
+          : '写书评'
+        : quote
+          ? '编辑金句'
+          : '摘录金句';
+    let fields,
+      remove = '';
+    if (date) {
+      fields =
+        finishFields(b) +
+        '<p class="muted">' +
+        (!b.shelf
+          ? '保存后会加入书架并标为「已读」。'
+          : b.status !== 2
+            ? '保存后会标为「已读」。'
+            : '只记得哪一天，可以留空具体时间。') +
+        '</p>';
+      if (b.finishedAt) remove = '清除时间';
+    } else if (review) {
+      fields =
+        '<label class="group">我的书评<textarea class="field journalText" rows="8" id="entryText" required placeholder="读完后，什么想法留了下来？">' +
+        esc(b.review) +
+        '</textarea></label>';
+      if (b.review) remove = '删除书评';
+    } else {
+      fields =
+        '<label class="group">金句原文<textarea class="field journalText" rows="5" id="entryText" required placeholder="摘录一段想再读的话">' +
+        esc(quote?.text) +
+        '</textarea></label>' +
+        '<label class="group">页码或章节 <span class="optional">选填</span><input class="field" id="entryLocation" placeholder="如 第 37 页 · 第二章" value="' +
+        esc(quote?.location) +
+        '"></label>';
+      if (quote) remove = '删除金句';
+    }
+    const saveLabel = date ? '保存时间' : review ? '保存书评' : '保存金句';
+    const removeButton = remove
+      ? '<button class="deleteEntry red" type="button" id="removeEntry">' + remove + '</button>'
+      : '';
+    modal(
+      title,
+      '<form id="journalEditor"><p class="entryBook">' +
+        icon('s1', 17) +
+        '<strong>' +
+        esc(b.title) +
+        '</strong></p>' +
+        fields +
+        '<div class="foot">' +
+        removeButton +
+        '<button type="button" class="plain" id="cancel">取消</button><button class="primary" type="submit">' +
+        saveLabel +
+        '</button></div></form>',
+    );
+    const form = $('#journalEditor');
+    const back = () => detail(b);
+    $('#cancel').onclick = back;
+    if (date) {
+      $('#finishDay').required = true;
+      resetFinishError();
+      $('#finishDay').focus();
+    } else {
+      const field = $('#entryText');
+      field.oninput = () => field.setCustomValidity('');
+      field.focus();
+    }
+    if (remove)
+      $('#removeEntry').onclick = () => {
+        const question = date
+          ? '仅清除《' + b.title + '》的读完时间，保留阅读状态。'
+          : review
+            ? '删除《' + b.title + '》的书评？'
+            : '删除《' + b.title + '》的这条金句？';
+        confirmAction(remove, question, remove, () => {
+          const patch = date
+            ? { finishedAt: '' }
+            : review
+              ? { review: '' }
+              : { quotes: quotes.filter((q, i) => i !== index) };
+          saveJournal(b, patch, kind, date ? '已清除时间' : review ? '已删除书评' : '已删除金句');
+        });
+        $('#cancel').onclick = back;
+      };
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      if (date) {
+        const value = readFinishFields();
+        if (value)
+          saveJournal(
+            b,
+            completionPatch(b, value),
+            kind,
+            b.shelf ? '已保存读完时间' : '已加入书架并标为已读',
+          );
+        return;
+      }
+      const field = $('#entryText'),
+        text = field.value.trim();
+      if (!text) {
+        field.setCustomValidity(review ? '请写下书评。' : '请填写金句原文。');
+        field.reportValidity();
+        return;
+      }
+      if (review) {
+        saveJournal(b, { review: text }, kind, '书评已保存');
+        return;
+      }
+      const item = { text, location: $('#entryLocation').value.trim() };
+      const next = quote ? quotes.map((q, i) => (i === index ? item : q)) : [item, ...quotes];
+      saveJournal(b, { quotes: next }, kind, '金句已保存', index ?? 0);
+    };
+  }
+
   function detail(b) {
     const block = (s, v) =>
       v ? '<div class="detail"><h3>' + esc(s) + '</h3>' + esc(v) + '</div>' : '';
@@ -578,6 +831,7 @@
         (b.shelf ? statusBox(b) : '') +
         (page === 'plan' && b.shelf ? shelfAction(b) : '') +
         '</div></div></div>' +
+        journalPanel(b) +
         block('推荐理由' + (b.source ? ' · ' + b.source : ''), b.reason) +
         block('阅读笔记', b.notes) +
         (b.plan ? block('阅读计划', b.plan.start + ' 至 ' + b.plan.end + '\n' + b.plan.goal) : '') +
@@ -600,9 +854,15 @@
     menu.hidden = true;
     if (!el) return;
     const { do: action, id, more } = el.dataset;
+    if (el.dataset.quoteIndex !== undefined)
+      return journalEditor(find(el.dataset.book), 'quote', Number(el.dataset.quoteIndex));
     if (action) {
       const b = find(id);
       switch (action) {
+        case 'finished':
+        case 'review':
+        case 'quote':
+          return journalEditor(b, action);
         case 'locate':
           return showOnShelf(b);
         case 'join':
@@ -628,6 +888,7 @@
     if (!more) return;
     const b = find(more);
     menu.innerHTML =
+      btn('detail', more, icon('s1', 16) + '阅读记录', '') +
       btn('edit', more, icon('edit', 16) + '编辑书籍', '') +
       (b.shelf
         ? btn('schedule', more, icon('calendar', 16) + (b.plan ? '编辑计划' : '加入计划'), '')
@@ -643,7 +904,10 @@
     menu.hidden = false;
     menu.style.left = Math.max(6, r.right - menu.offsetWidth) + 'px';
     menu.style.top =
-      (r.bottom + menu.offsetHeight > innerHeight ? r.top - menu.offsetHeight : r.bottom) + 'px';
+      Math.max(
+        6,
+        r.bottom + menu.offsetHeight > innerHeight ? r.top - menu.offsetHeight : r.bottom,
+      ) + 'px';
   });
   window.onscroll = window.onresize = () => (menu.hidden = true);
   document.addEventListener('keydown', (e) => {
@@ -707,7 +971,7 @@
         '<label class="group">推荐理由<textarea id="reason" class="field" rows="3" placeholder="这本书为什么值得读？">' +
         esc(b.reason) +
         '</textarea></label></div>' +
-        '<label class="group">阅读笔记<textarea class="field" id="notes" rows="2" placeholder="记下摘抄、想法或读到的页码">' +
+        '<label class="group">阅读笔记<textarea class="field" id="notes" rows="2" placeholder="记下想法或读到的页码">' +
         esc(b.notes) +
         '</textarea></label>' +
         foot(book ? '保存修改' : b.rec ? '保存推荐' : '添加到书架') +
@@ -718,6 +982,7 @@
       title = $('#title'),
       rec = $('#rec'),
       file = $('#image');
+    setupBookDate(form, b, shelf);
     function refreshCover() {
       $('#upload').innerHTML =
         image !== null
@@ -770,6 +1035,12 @@
           added: book?.added || now,
           updated: now,
         };
+      Object.assign(o, readRecords(b));
+      if (shelf && o.status === 2) {
+        const when = readFinishFields();
+        if (when === null) return;
+        o.finishedAt = when;
+      }
       o.category = $('#category').value.trim() || '未分类';
       o.shelf = shelf;
       o.plan = book?.plan || null;
@@ -778,7 +1049,19 @@
       const same = base.find((x) => x.id !== o.id && norm(x.title) === norm(o.title));
       if (same && (!book || norm(book.title) !== norm(o.title))) {
         if (!book && shelf && !same.shelf) {
-          if (confirm('推荐区已有这本书。直接加入书架并使用现有书籍信息吗？')) join(same);
+          if (confirm('推荐区已有这本书。直接加入书架并使用现有书籍信息吗？'))
+            update(
+              same,
+              {
+                shelf: true,
+                added: now,
+                ...(o.status !== 0 ? { status: o.status } : {}),
+                ...(o.finishedAt ? { finishedAt: o.finishedAt } : {}),
+                notes: [same.notes, o.notes].filter(Boolean).join('\n'),
+              },
+              '已加入书架',
+              true,
+            );
           return;
         }
         if (!book && !shelf && !same.rec) {
@@ -993,12 +1276,12 @@
         icon('import') +
         '从备份恢复书单</button><button class="plain" id="refresh">' +
         icon('star') +
-        '补回移除的内置推荐</button><p class="muted">备份包含分类、书架、推荐、阅读计划、笔记和封面。支持导入旧版书单。</p></div>',
+        '补回移除的内置推荐</button><p class="muted">备份包含书架、推荐、分类、计划、封面、读完时间、笔记、书评和金句。支持导入旧版书单。</p></div>',
     );
     $('#download').onclick = () => {
       const a = document.createElement('a'),
         url = URL.createObjectURL(
-          new Blob([JSON.stringify({ version: 2, books }, null, 2)], { type: 'application/json' }),
+          new Blob([JSON.stringify({ version: 3, books }, null, 2)], { type: 'application/json' }),
         );
       a.href = url;
       a.download = '页间书单-' + localDay() + '.json';

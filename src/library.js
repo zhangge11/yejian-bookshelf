@@ -49,6 +49,61 @@ function createLibrary(catalog) {
     );
   }
 
+  // Completion is a local calendar value. Date-only entries never acquire a time zone or a made-up time.
+  function readRecords(book) {
+    const out = {};
+    if (book.finishedAt !== undefined) {
+      const value = book.finishedAt;
+      if (typeof value !== 'string') throw Error('读完时间有误');
+      if (value) {
+        if (!/^\d{4}-\d{2}-\d{2}(?:T(?:[01]\d|2[0-3]):[0-5]\d)?$/.test(value))
+          throw Error('读完时间有误');
+        const day = value.slice(0, 10);
+        const date = new Date(day + 'T00:00:00Z');
+        if (
+          day.startsWith('0000') ||
+          !Number.isFinite(+date) ||
+          date.toISOString().slice(0, 10) !== day
+        )
+          throw Error('读完日期有误');
+      }
+      out.finishedAt = value;
+    }
+    if (book.review !== undefined) {
+      if (typeof book.review !== 'string') throw Error('书评有误');
+      out.review = book.review;
+    }
+    if (book.quotes !== undefined) {
+      if (!Array.isArray(book.quotes)) throw Error('金句列表有误');
+      out.quotes = book.quotes.map((q) => {
+        if (
+          !q ||
+          typeof q.text !== 'string' ||
+          !q.text.trim() ||
+          (q.location !== undefined && typeof q.location !== 'string')
+        )
+          throw Error('金句有误');
+        return { text: q.text, location: q.location ?? '' };
+      });
+    }
+    return out;
+  }
+  function recordWords(b) {
+    return [
+      b.finishedAt?.replace('T', ' '),
+      b.review,
+      ...(b.quotes || []).flatMap((q) => [q.text, q.location]),
+    ].join(' ');
+  }
+  function byFinished(a, b) {
+    return (b.finishedAt || '').localeCompare(a.finishedAt || '') || b.added - a.added;
+  }
+  function completionPatch(b, finishedAt, now = Date.now()) {
+    const checked = readRecords({ finishedAt });
+    if (!finishedAt) return checked;
+    return { ...checked, status: 2, shelf: true, added: b.shelf ? b.added : now };
+  }
+
   function validate(rows, legacy = false) {
     if (!Array.isArray(rows)) throw new Error('书单格式有误');
     const ids = new Set();
@@ -88,6 +143,7 @@ function createLibrary(catalog) {
         cover,
         added,
         updated,
+        ...readRecords(row),
         sample: !!row.sample,
         category: legacy ? '未分类' : row.category,
         shelf: legacy || row.shelf,
@@ -124,7 +180,7 @@ function createLibrary(catalog) {
 
   function restore(data) {
     if (data?.version === 1) return migrate(data.books);
-    if (data?.version !== 2) throw new Error('未知的备份版本');
+    if (data?.version !== 2 && data?.version !== 3) throw new Error('未知的备份版本');
     return validate(data.books);
   }
 
@@ -178,7 +234,7 @@ function createLibrary(catalog) {
       if (category && category !== b.category) return false;
       return (
         !q ||
-        [b.title, b.author, b.source, b.reason, b.notes, b.category, b.plan?.goal]
+        [b.title, b.author, b.source, b.reason, b.notes, b.category, b.plan?.goal, recordWords(b)]
           .join(' ')
           .toLowerCase()
           .includes(q)
@@ -190,6 +246,7 @@ function createLibrary(catalog) {
       );
     if (page === 'rec' && order === 'new') return result;
     const sorters = {
+      finished: byFinished,
       new: (a, b) => b.added - a.added,
       old: (a, b) => a.added - b.added,
       update: (a, b) => b.updated - a.updated,
@@ -207,6 +264,8 @@ function createLibrary(catalog) {
     migrate,
     restorePicks,
     shelveBooks,
+    readRecords,
+    completionPatch,
     filterBooks,
     categoriesOf,
   };

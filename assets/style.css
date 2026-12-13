@@ -1522,3 +1522,235 @@ button:disabled {
     right: 1px;
   }
 }
+
+/* Per-book reading journal */
+dialog:has(.journal),
+dialog:has(#journalEditor) {
+  width: min(554px, 94%);
+  scroll-padding-block: 82px 18px;
+}
+.recordSummary {
+  display: flex;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+  margin-top: 9px;
+  align-items: center;
+}
+.recordSummary button {
+  color: var(--green);
+  font-size: 0.81rem;
+  line-height: 1.6;
+  gap: 5px;
+}
+.recordSummary button:hover,
+.journalLink:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.recordSummary button.readDate {
+  font-variant-numeric: tabular-nums;
+  color: var(--grey);
+}
+.journal {
+  --tint: color-mix(in srgb, var(--green) 6%, var(--surface));
+  margin-top: 18px;
+  background: var(--tint);
+  padding: 0 17px;
+  border: 1px solid color-mix(in srgb, var(--green) 13%, transparent);
+  border-radius: 14px;
+}
+.journalSection {
+  padding: 11px 0;
+  scroll-margin-top: 10px;
+}
+.journalSection + .journalSection {
+  border-top: 1px solid color-mix(in srgb, var(--green) 17%, transparent);
+}
+.journalHead,
+.journalHead h3,
+.journalLink,
+.excerpt figcaption,
+.entryBook,
+.recordSaved {
+  display: flex;
+  align-items: center;
+}
+.journalHead {
+  gap: 5px 12px;
+  flex-wrap: wrap;
+}
+.journalHead h3 {
+  font-size: 0.96rem;
+  gap: 8px;
+  font-weight: 600;
+}
+.journalHead h3 svg,
+.entryBook svg {
+  color: var(--green);
+}
+.journalHead time {
+  color: var(--ink);
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
+.journalLink {
+  margin-left: auto;
+  gap: 4px;
+  color: var(--green);
+  font-size: 0.875rem;
+  line-height: 1.5;
+  min-height: 32px;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.journalHead small,
+.optional {
+  color: var(--grey);
+  font-size: 0.8rem;
+  font-weight: 400;
+}
+.reviewCopy,
+.excerpt blockquote {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.86;
+  font-size: 0.96rem;
+}
+.reviewCopy {
+  padding: 7px 0 6px;
+}
+.excerpt {
+  margin: 10px 0 3px;
+  padding: 12px 14px 6px 16px;
+  background: var(--surface);
+  border-radius: 2px 9px 9px 2px;
+  border-left: 3px solid var(--emblem);
+  scroll-margin-top: 10px;
+}
+.excerpt blockquote {
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--serif);
+  font-size: 1.02rem;
+}
+.excerpt figcaption {
+  gap: 10px;
+  margin-top: 6px;
+  color: var(--grey);
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+}
+.excerpt .journalLink {
+  font-size: 0.82rem;
+}
+.recordSaved {
+  font-size: 0.85rem;
+  color: var(--green);
+  gap: 6px;
+  padding: 0 0 4px;
+}
+.recordSaved:before {
+  content: '✓';
+}
+.entryBook {
+  gap: 9px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--green) 7%, var(--surface));
+  overflow-wrap: anywhere;
+}
+.entryBook strong {
+  font-family: var(--serif);
+  font-size: 1.13rem;
+}
+#journalEditor .muted {
+  margin-top: 10px;
+}
+#journalEditor .foot {
+  gap: 10px;
+  flex-wrap: wrap;
+}
+#journalEditor .deleteEntry {
+  font-size: 0.9rem;
+  min-height: 40px;
+  margin-right: auto;
+}
+#journalEditor .journalText {
+  font-size: 1rem;
+  line-height: 1.85;
+  padding: 14px;
+  resize: vertical;
+  max-height: 48dvh;
+}
+.finishedFields {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 12px;
+}
+.finishedFields input {
+  min-height: 47px;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+  max-width: 100%;
+  padding: 9px 10px;
+}
+.finishedFields label {
+  min-width: 0;
+}
+#menu {
+  max-height: calc(100dvh - 12px);
+  overflow-y: auto;
+}
+@media (max-width: 490px) {
+  .journal {
+    padding: 0 13px;
+  }
+  .journalSection {
+    padding: 9px 0;
+  }
+  .journalHead {
+    column-gap: 8px;
+  }
+  .journalHead h3 {
+    font-size: 0.9rem;
+    gap: 6px;
+  }
+  .journalLink {
+    min-height: 36px;
+  }
+  .journalHead time {
+    order: 3;
+    flex-basis: 100%;
+    padding: 0 0 6px 23px;
+  }
+  #journalEditor .foot {
+    gap: 7px;
+  }
+  #journalEditor .foot .plain,
+  #journalEditor .foot .primary {
+    padding-inline: 12px;
+  }
+  .finishedFields {
+    gap: 8px;
+  }
+  .finishedFields input {
+    font-size: 0.92rem;
+    padding: 8px 6px;
+  }
+  .finishedFields .group {
+    font-size: 0.88rem;
+  }
+}
+@media (max-width: 380px) {
+  .finishedFields {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  #journalEditor .foot .plain,
+  #journalEditor .foot .primary {
+    padding-inline: 8px;
+  }
+  .journalHead h3 {
+    gap: 5px;
+  }
+}
