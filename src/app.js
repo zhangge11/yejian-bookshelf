@@ -2,6 +2,7 @@
 (function () {
   const {
     migrate,
+    validate,
     restore,
     shift,
     localDay,
@@ -17,6 +18,7 @@
   const $ = (q) => document.querySelector(q),
     $$ = (q) => [...document.querySelectorAll(q)];
   const paths = {
+    trail: 'M4 19V9M10 19V5M16 19v-7M22 19V2M2 22h20',
     quote: 'M10 6H4v8h5c0 3-1 4-4 5M20 6h-6v8h5c0 3-1 4-4 5',
     calendar: 'M3 5h18v16H3zM7 3v4M17 3v4M3 10h18M7 14h3M14 14h3M7 17h3',
     library: 'M4 4v16M8 4v16M12 4v16M16 5l4 14',
@@ -79,24 +81,98 @@
     crypto.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2);
   const categoryFilter = $('#cat'),
     legacyKey = 'yejian.books.v1';
-  let saved;
+  const collectionName = undefined;
+  const desktop = window.yejianDesktop || null;
+  let saved,
+    extras = { goals: {}, bin: [] };
+  function decodeLibrary(raw, allowLegacyArray = false) {
+    const data = JSON.parse(raw);
+    if (!allowLegacyArray && Array.isArray(data)) throw Error('请选择完整备份');
+    const source = Array.isArray(data)
+      ? { version: 2, books: data, collection: localStorage.getItem(key + '.collection') }
+      : data;
+    return Reading.unpack(source, restore, validate, collectionName);
+  }
   try {
-    saved = localStorage.getItem(key);
-    const old = localStorage.getItem(legacyKey);
-    books =
-      saved === null
-        ? migrate(old ? JSON.parse(old) : [])
-        : restore({ version: 2, books: JSON.parse(saved) });
+    saved = desktop ? desktop.Read() || null : localStorage.getItem(key);
+    if (saved === null) {
+      const old = desktop ? null : localStorage.getItem(legacyKey);
+      books = migrate(old ? JSON.parse(old) : []);
+    } else {
+      const loaded = decodeLibrary(saved, true);
+      books = loaded.books;
+      extras = { goals: loaded.goals, bin: loaded.bin };
+    }
     if (localStorage.getItem(key + '.view') === 'list') view = 'list';
   } catch {
     locked = true;
     books = [];
   }
+  function packData(next = books, settings = extras) {
+    return Reading.pack(next, settings, collectionName);
+  }
+  function commit(next, settings = extras, replacing = false) {
+    try {
+      if (
+        (locked && !(desktop && replacing && typeof saved === 'string')) ||
+        (!desktop && localStorage.getItem(key) !== saved)
+      ) {
+        alert('书单已在其他页面更新或无法读取，请重新打开后再操作。');
+        return false;
+      }
+      const json = JSON.stringify(packData(next, settings));
+      if (desktop) {
+        const result = desktop.Write(saved || '', json, replacing);
+        if (result !== 'ok') {
+          alert(result);
+          return false;
+        }
+      } else localStorage.setItem(key, json);
+      if (replacing) {
+        locked = false;
+        reader.forgetDrafts();
+      }
+      saved = json;
+      books = next;
+      extras = settings;
+      const welcome = $('#welcome');
+      if (welcome) welcome.hidden = true;
+      return true;
+    } catch {
+      alert(
+        desktop
+          ? '未能写入本机数据文件。请检查磁盘空间和文件权限。'
+          : '保存失败。请检查浏览器是否允许本地存储，或导出备份后减少上传的封面数量。',
+      );
+      return false;
+    }
+  }
+  function openBackup(raw, back) {
+    const incoming = decodeLibrary(raw);
+    const next = incoming.books;
+    const msg =
+      '备份中有 ' +
+      next.filter((b) => b.shelf).length +
+      ' 本藏书、' +
+      next.filter((b) => b.rec).length +
+      ' 本推荐、' +
+      next.filter((b) => b.plan).length +
+      ' 项计划和 ' +
+      next.reduce((n, b) => n + (b.sessions?.length || 0), 0) +
+      ' 次阅读记录。确认后将替换当前书单、目标和回收站。' +
+      (desktop ? '操作前会自动备份当前书单。' : '请先备份现有数据。');
+    confirmAction('恢复备份', msg, '确认替换', () => {
+      if (saveSet(next, '备份已恢复', !locked, { goals: incoming.goals, bin: incoming.bin }, true))
+        go('all');
+    });
+    if (back) $('#cancel').onclick = back;
+  }
+
   page = books.some((b) => b.shelf) ? 'all' : 'rec';
   const find = (id) => books.find((b) => b.id === id);
-  function saveSet(next, msg, undoable = false) {
-    const prev = books;
-    if (!commit(next)) return false;
+  function saveSet(next, msg, undoable = false, settings = extras, replacing = false) {
+    const prev = { books, extras };
+    if (!commit(next, settings, replacing)) return false;
     dialog.close();
     render();
     toast(msg, undoable ? prev : null);
@@ -207,41 +283,19 @@
       ? '书籍和阅读记录仍会留在书架。'
       : shelf
         ? (b.plan ? '同时移出阅读计划。' : '') +
-          (b.rec ? '推荐、笔记和阅读状态会保留。' : '这本书及其笔记、书评和金句将被删除。')
+          (b.rec ? '推荐和所有阅读记录会保留。' : '这本书和所有阅读记录将移到回收站。')
         : b.shelf
-          ? '书架上的书和笔记会保留。'
-          : '该推荐及其笔记、书评和金句将被删除。';
+          ? '书架上的书和所有阅读记录会保留。'
+          : '这条推荐和所有阅读记录将移到回收站。';
     confirmAction(label, '《' + b.title + '》' + note, label, () => {
       if (plan) update(b, { plan: null }, '已移出计划', true);
       else if (shelf && b.rec) update(b, { shelf: false, plan: null }, '已移出书架', true);
       else if (!shelf && b.shelf) update(b, { rec: false }, '已移除推荐', true);
-      else
-        saveSet(
-          books.filter((o) => o.id !== b.id),
-          '已移除',
-          true,
-        );
+      else reader.archive(b);
     });
   }
-
-  function commit(next) {
-    try {
-      if (locked || localStorage.getItem(key) !== saved) {
-        alert('书单已在其他页面更新或无法读取，请刷新页面后再操作。');
-        return false;
-      }
-      const json = JSON.stringify(next);
-      localStorage.setItem(key, json);
-      saved = json;
-      books = next;
-      return true;
-    } catch {
-      alert('保存失败。请检查浏览器是否允许本地存储，或导出备份后减少上传的封面数量。');
-      return false;
-    }
-  }
   window.addEventListener('storage', (e) => {
-    if (e.key === key && !dialog.open) location.reload();
+    if (!desktop && (e.key === key || e.key === null) && !dialog.open) location.reload();
   });
   function toast(msg, undo) {
     clearTimeout(timer);
@@ -252,7 +306,7 @@
       const after = saved;
       el.insertAdjacentHTML('beforeend', '<button>撤销</button>');
       el.querySelector('button').onclick = () => {
-        if (saved === after && commit(undo)) {
+        if (saved === after && commit(undo.books, undo.extras)) {
           render();
           toast('已撤销');
         } else toast('书单已经更新');
@@ -364,7 +418,7 @@
     return canvas.toDataURL('image/webp', 0.78);
   }
 
-  const titles = { all: '我的书架', rec: '好书推荐', plan: '阅读计划' };
+  const titles = { all: '我的书架', rec: '好书推荐', plan: '阅读计划', trail: '阅读足迹' };
   const btn = (action, id, txt, cls = 'plain') =>
     '<button data-do="' +
     action +
@@ -424,6 +478,7 @@
       esc(b.author || '作者未填') +
       '</p>' +
       content +
+      reader.card(b) +
       recordSummary(b) +
       '</div><div class="sides">' +
       (rec
@@ -458,6 +513,7 @@
       b.classList.toggle('active', b.dataset.view === view);
       b.setAttribute('aria-pressed', b.dataset.view === view);
     });
+    if (reader.openTrail()) return;
     const byState = states.map((s, i) => [set.filter((b) => b.status === i).length, s]);
     const counts = rec
       ? [
@@ -491,13 +547,14 @@
       .join('');
     $('.tabs').setAttribute('aria-label', rec ? '加入状态筛选' : '阅读状态筛选');
     sort.parentElement.hidden = plan;
-    const list = filterBooks(set, {
+    const list = filterBooks(reader.select(set), {
       page,
       filter,
       category: categoryFilter.value,
       query: query.value,
       order: sort.value,
     });
+    reader.decorate(set, list);
     const grid = $('#books');
     grid.className = view + (rec || plan ? ' recs' : '') + (plan ? ' plans' : '');
     grid.innerHTML =
@@ -521,10 +578,11 @@
         '</div>';
     $('footer').textContent = locked
       ? '读取书单失败，请检查浏览器存储权限。'
-      : '显示 ' + list.length + ' 本 · 数据保存在当前浏览器';
+      : '显示 ' + list.length + (desktop ? ' 本 · 数据保存在本机' : ' 本 · 数据保存在当前浏览器');
   }
   function go(p) {
     page = p;
+    reader.reset(p);
     filter = -1;
     query.value = '';
     categoryFilter.value = '';
@@ -550,7 +608,8 @@
   };
   query.oninput = render;
   categoryFilter.onchange = sort.onchange = render;
-  $('#add').onclick = () => (page === 'plan' ? schedule() : edit());
+  $('#add').onclick = () =>
+    page === 'trail' ? reader.choose() : page === 'plan' ? schedule() : edit();
   document.addEventListener('change', (e) => {
     const id = e.target.dataset.state;
     if (!id) return;
@@ -602,6 +661,13 @@
           '</blockquote><figcaption><span>' +
           esc(q.location) +
           '</span>' +
+          reader.button(
+            'quoteCard',
+            b,
+            reader.mark('photo', 15) + '制卡',
+            'textBtn quotePoster',
+            i,
+          ) +
           '<button class="journalLink" type="button" data-book="' +
           b.id +
           '" data-quote-index="' +
@@ -676,9 +742,10 @@
     resetFinishError();
     showFields();
   }
-  function saveJournal(b, patch, section, message, index) {
+  function saveJournal(b, patch, section, message, index, draftIndex) {
     const changed = { ...b, ...patch, updated: Date.now() };
     if (!commit(books.map((old) => (old.id === b.id ? changed : old)))) return;
+    if (section !== 'finished') reader.completedDraft(b, section, draftIndex);
     render();
     detail(changed);
     const area = $('#' + section + 'Section');
@@ -756,6 +823,7 @@
         '</button></div></form>',
     );
     const form = $('#journalEditor');
+    reader.attachDraft(form, b, kind, index);
     const back = () => detail(b);
     $('#cancel').onclick = back;
     if (date) {
@@ -780,7 +848,14 @@
             : review
               ? { review: '' }
               : { quotes: quotes.filter((q, i) => i !== index) };
-          saveJournal(b, patch, kind, date ? '已清除时间' : review ? '已删除书评' : '已删除金句');
+          saveJournal(
+            b,
+            patch,
+            kind,
+            date ? '已清除时间' : review ? '已删除书评' : '已删除金句',
+            undefined,
+            index,
+          );
         });
         $('#cancel').onclick = back;
       };
@@ -810,7 +885,7 @@
       }
       const item = { text, location: $('#entryLocation').value.trim() };
       const next = quote ? quotes.map((q, i) => (i === index ? item : q)) : [item, ...quotes];
-      saveJournal(b, { quotes: next }, kind, '金句已保存', index ?? 0);
+      saveJournal(b, { quotes: next }, kind, '金句已保存', index ?? 0, index);
     };
   }
 
@@ -831,6 +906,7 @@
         (b.shelf ? statusBox(b) : '') +
         (page === 'plan' && b.shelf ? shelfAction(b) : '') +
         '</div></div></div>' +
+        reader.detailSection(b) +
         journalPanel(b) +
         block('推荐理由' + (b.source ? ' · ' + b.source : ''), b.reason) +
         block('阅读笔记', b.notes) +
@@ -840,7 +916,13 @@
         btn(
           'drop',
           b.id,
-          page === 'plan' ? '移出计划' : page === 'all' ? '移出书架' : '移除推荐',
+          page === 'plan' && b.plan
+            ? '移出计划'
+            : page === 'rec' && b.rec
+              ? '移除推荐'
+              : b.shelf
+                ? '移出书架'
+                : '移除推荐',
           'plain red',
         ) +
         (b.shelf
@@ -872,7 +954,16 @@
         case 'detail':
           return detail(b);
         case 'drop':
-          return drop(b, page);
+          return drop(
+            b,
+            page === 'plan' && b.plan
+              ? 'plan'
+              : page === 'rec' && b.rec
+                ? 'rec'
+                : b.shelf
+                  ? 'all'
+                  : 'rec',
+          );
         case 'schedule':
           return schedule(b);
         case 'template':
@@ -889,6 +980,14 @@
     const b = find(more);
     menu.innerHTML =
       btn('detail', more, icon('s1', 16) + '阅读记录', '') +
+      reader.button('log', b, icon('edit', 16) + '记进度', '') +
+      reader.button(
+        'favorite',
+        b,
+        reader.mark('heart', 16) + (b.favorite ? '取消收藏' : '收藏这本书'),
+        '',
+      ) +
+      reader.button('taste', b, icon('star', 16) + '评分与标签', '') +
       btn('edit', more, icon('edit', 16) + '编辑书籍', '') +
       (b.shelf
         ? btn('schedule', more, icon('calendar', 16) + (b.plan ? '编辑计划' : '加入计划'), '')
@@ -902,11 +1001,15 @@
       );
     const r = el.getBoundingClientRect();
     menu.hidden = false;
-    menu.style.left = Math.max(6, r.right - menu.offsetWidth) + 'px';
+    menu.style.left =
+      Math.max(6, Math.min(innerWidth - menu.offsetWidth - 6, r.right - menu.offsetWidth)) + 'px';
     menu.style.top =
       Math.max(
         6,
-        r.bottom + menu.offsetHeight > innerHeight ? r.top - menu.offsetHeight : r.bottom,
+        Math.min(
+          innerHeight - menu.offsetHeight - 6,
+          r.bottom + menu.offsetHeight > innerHeight ? r.top - menu.offsetHeight : r.bottom,
+        ),
       ) + 'px';
   });
   window.onscroll = window.onresize = () => (menu.hidden = true);
@@ -983,6 +1086,26 @@
       rec = $('#rec'),
       file = $('#image');
     setupBookDate(form, b, shelf);
+    $('#category').parentElement.insertAdjacentHTML(
+      'afterend',
+      '<label class="group">全书页数 <span class="optional">选填，可用于估算计划进度</span><input class="field" type="number" inputmode="numeric" min="1" max="999999" id="volume" value="' +
+        (b.totalPages || '') +
+        '" placeholder="按你手里的版本填写"></label>',
+    );
+    const volume = $('#volume');
+    volume.oninput = () => volume.setCustomValidity('');
+    function checkPages(book) {
+      if (!volume.value) return true;
+      try {
+        Reading.validateReading({ ...book, totalPages: Number(volume.value) });
+        return true;
+      } catch (error) {
+        volume.setCustomValidity(error.message);
+        volume.reportValidity();
+        return false;
+      }
+    }
+
     function refreshCover() {
       $('#upload').innerHTML =
         image !== null
@@ -1036,6 +1159,8 @@
           updated: now,
         };
       Object.assign(o, readRecords(b));
+      if (!checkPages(b)) return;
+      if (volume.value || b.totalPages !== undefined) o.totalPages = Number(volume.value);
       if (shelf && o.status === 2) {
         const when = readFinishFields();
         if (when === null) return;
@@ -1048,6 +1173,7 @@
       const base = books;
       const same = base.find((x) => x.id !== o.id && norm(x.title) === norm(o.title));
       if (same && (!book || norm(book.title) !== norm(o.title))) {
+        if (!checkPages(same)) return;
         if (!book && shelf && !same.shelf) {
           if (confirm('推荐区已有这本书。直接加入书架并使用现有书籍信息吗？'))
             update(
@@ -1057,6 +1183,7 @@
                 added: now,
                 ...(o.status !== 0 ? { status: o.status } : {}),
                 ...(o.finishedAt ? { finishedAt: o.finishedAt } : {}),
+                ...(!same.totalPages && o.totalPages ? { totalPages: o.totalPages } : {}),
                 notes: [same.notes, o.notes].filter(Boolean).join('\n'),
               },
               '已加入书架',
@@ -1270,24 +1397,14 @@
         books.filter((b) => b.rec).length +
         ' 本 · 计划 ' +
         books.filter((b) => b.plan).length +
-        ' 项</p><p class="note">数据仅保存在当前浏览器。清理数据、换设备或移动离线文件前，请先导出备份。</p><button class="plain" id="download">' +
-        icon('export') +
-        '导出完整备份（JSON）</button><button class="plain" id="restore">' +
-        icon('import') +
-        '从备份恢复书单</button><button class="plain" id="refresh">' +
-        icon('star') +
-        '补回移除的内置推荐</button><p class="muted">备份包含书架、推荐、分类、计划、封面、读完时间、笔记、书评和金句。支持导入旧版书单。</p></div>',
+        ' 项</p><button class="plain" id="download"></button><button class="plain" id="restore"></button><button class="plain" id="refresh"></button></div>',
     );
-    $('#download').onclick = () => {
-      const a = document.createElement('a'),
-        url = URL.createObjectURL(
-          new Blob([JSON.stringify({ version: 3, books }, null, 2)], { type: 'application/json' }),
-        );
-      a.href = url;
-      a.download = '页间书单-' + localDay() + '.json';
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 30000);
-    };
+    reader.manage();
+    $('#download').onclick = () =>
+      reader.download(
+        new Blob([JSON.stringify(packData(), null, 2)], { type: 'application/json' }),
+        '页间书单-' + localDay() + '.json',
+      );
     $('#restore').onclick = () => $('#backup').click();
     $('#refresh').onclick = () => {
       const next = restorePicks(books, uid);
@@ -1299,26 +1416,56 @@
     if (!file) return;
     e.target.value = '';
     try {
-      if (file.size > 16 * 1024 * 1024) throw Error();
-      const next = restore(JSON.parse(await file.text()));
-      confirmAction(
-        '恢复备份',
-        '将替换当前书单。恢复后书架有 ' +
-          next.filter((b) => b.shelf).length +
-          ' 本，推荐有 ' +
-          next.filter((b) => b.rec).length +
-          ' 本，计划有 ' +
-          next.filter((b) => b.plan).length +
-          ' 项。请先备份现有数据。',
-        '确认替换',
-        () => {
-          if (saveSet(next, '备份已恢复', true)) go('all');
-        },
-      );
+      if (file.size > 128 * 1024 * 1024) throw Error();
+      openBackup(await file.text());
     } catch {
       alert('无法导入。请选择从「页间」导出的完整 JSON 备份文件。');
     }
   };
+  const reader = createReadingUI({
+    $,
+    all: $$,
+    dialog,
+    modal,
+    detail,
+    journalEditor,
+    confirmAction,
+    localDay,
+    esc,
+    icon,
+    edit,
+    schedule,
+    go,
+    commit,
+    saveSet,
+    desktop,
+    find,
+    render,
+    toast,
+    uid,
+    norm,
+    cover,
+    join,
+    openBackup,
+    books: () => books,
+    page: () => page,
+    meta: () => extras,
+    locked: () => locked,
+  });
+  if (desktop) {
+    document.documentElement.classList.add('desktop');
+    if (saved === null && !locked) {
+      $('#welcome').hidden = false;
+      $('#importOld').onclick = () => $('#backup').click();
+      $('#dismissWelcome').onclick = () => ($('#welcome').hidden = true);
+    }
+  }
+  if (locked) {
+    $('#welcome').hidden = false;
+    $('#welcome').textContent = desktop
+      ? '无法读取当前书单。请到「书单管理」查看自动备份，或选择完整备份恢复。'
+      : '无法读取当前书单。为保护数据，已暂停写入，请检查浏览器权限。';
+  }
   createLandscape().mount({ $, $$, dialog, modal, toast });
   render();
 })();

@@ -11,6 +11,7 @@
     />
     <link rel="stylesheet" href="assets/style.css" />
     <link rel="stylesheet" href="assets/landscape.css" />
+    <link rel="stylesheet" href="assets/reading.css" />
   </head>
   <body>
     <div id="paper" aria-hidden="true">
@@ -65,6 +66,7 @@
           <button data-page="all" data-icon="library">我的书架</button
           ><button data-page="rec" data-icon="star">好书推荐</button
           ><button data-page="plan" data-icon="calendar">阅读计划</button>
+          <button data-page="trail" data-icon="trail">阅读足迹</button>
         </nav>
         <div class="actions">
           <button id="manage" title="书单管理" aria-label="书单管理" data-icon="data">
@@ -93,7 +95,18 @@
         </h1>
         <div class="stats"></div>
       </section>
+      <div id="welcome" hidden>
+        <div>
+          <strong>从网页版或离线版迁入</strong>
+          <p>在旧版的「书单管理」导出完整备份，再选择 JSON 文件。</p>
+        </div>
+        <div class="row">
+          <button type="button" class="lineBtn" id="importOld">导入旧书单</button
+          ><button type="button" class="textBtn" id="dismissWelcome">稍后</button>
+        </div>
+      </div>
       <div id="starter"></div>
+      <div id="extraShelf" hidden></div>
       <section class="bar">
         <div class="tabs" aria-label="阅读状态筛选"></div>
         <div class="tools">
@@ -102,8 +115,8 @@
             ><input
               type="search"
               id="query"
-              placeholder="搜书名、作者、书评或金句"
-              aria-label="搜索书名、作者、推荐人、理由、笔记、书评或金句"
+              placeholder="搜书名、标签、笔记或金句"
+              aria-label="搜索书名、作者、推荐人、标签、理由、笔记、书评或金句"
           /></label>
           <label class="sort"
             ><select id="sort" aria-label="排序">
@@ -111,6 +124,8 @@
               <option value="old">最早添加</option>
               <option value="update">最近更新</option>
               <option value="finished">最近读完</option>
+              <option value="rating">评分最高</option>
+              <option value="progress">进度最高</option>
               <option value="title">按书名</option>
               <option value="author">按作者</option>
             </select></label
@@ -131,7 +146,10 @@
           </div>
         </div>
       </section>
+      <div id="readingTools"></div>
       <div id="books"></div>
+      <div id="footprints" hidden></div>
+      <button id="timerPill" aria-label="打开阅读计时" hidden></button>
       <footer></footer>
     </main>
     <div id="menu" hidden></div>
@@ -140,6 +158,13 @@
     <input type="file" id="backup" accept=".json,application/json" hidden />
     <noscript>请启用 JavaScript 以使用本地书架。</noscript>
     <script src="src/catalog.js"></script>
+    <script src="src/reading.js"></script>
+    <script src="src/files.js"></script>
+    <script src="src/posters.js"></script>
+    <script src="src/sessions.js"></script>
+    <script src="src/trail.js"></script>
+    <script src="src/organizer.js"></script>
+    <script src="src/reader-ui.js"></script>
     <script src="src/library.js"></script>
     <script src="src/landscape.js"></script>
     <script src="src/app.js"></script>

@@ -88,7 +88,8 @@ function createLandscape() {
         root.dataset.season = season;
         root.dataset.period = period;
         root.dataset.scene = current;
-        $('#foliage').style.setProperty('--sprig', 'url("' + pictures[season] + '")');
+        const sprig = new URL(pictures[season], document.baseURI).href;
+        $('#foliage').style.setProperty('--sprig', 'url("' + sprig + '")');
         sky.src = pictures[current];
         showing = current;
         button.innerHTML = mark(period) + labels.get(current) + mark('down', 13);

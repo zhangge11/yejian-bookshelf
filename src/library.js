@@ -2,6 +2,7 @@
 
 // No DOM or storage dependencies. This module also runs in the Node test runner.
 function createLibrary(catalog) {
+  const features = typeof module !== 'undefined' ? require('./reading.js') : Reading;
   const norm = (title) =>
     title
       .trim()
@@ -51,23 +52,10 @@ function createLibrary(catalog) {
 
   // Completion is a local calendar value. Date-only entries never acquire a time zone or a made-up time.
   function readRecords(book) {
-    const out = {};
+    const out = features.validateReading(book);
     if (book.finishedAt !== undefined) {
-      const value = book.finishedAt;
-      if (typeof value !== 'string') throw Error('读完时间有误');
-      if (value) {
-        if (!/^\d{4}-\d{2}-\d{2}(?:T(?:[01]\d|2[0-3]):[0-5]\d)?$/.test(value))
-          throw Error('读完时间有误');
-        const day = value.slice(0, 10);
-        const date = new Date(day + 'T00:00:00Z');
-        if (
-          day.startsWith('0000') ||
-          !Number.isFinite(+date) ||
-          date.toISOString().slice(0, 10) !== day
-        )
-          throw Error('读完日期有误');
-      }
-      out.finishedAt = value;
+      if (!features.validStamp(book.finishedAt)) throw Error('读完时间有误');
+      out.finishedAt = book.finishedAt;
     }
     if (book.review !== undefined) {
       if (typeof book.review !== 'string') throw Error('书评有误');
@@ -92,11 +80,12 @@ function createLibrary(catalog) {
     return [
       b.finishedAt?.replace('T', ' '),
       b.review,
+      features.readingWords(b),
       ...(b.quotes || []).flatMap((q) => [q.text, q.location]),
     ].join(' ');
   }
   function byFinished(a, b) {
-    return (b.finishedAt || '').localeCompare(a.finishedAt || '') || b.added - a.added;
+    return features.latestFinish(b).localeCompare(features.latestFinish(a)) || b.added - a.added;
   }
   function completionPatch(b, finishedAt, now = Date.now()) {
     const checked = readRecords({ finishedAt });
@@ -180,7 +169,8 @@ function createLibrary(catalog) {
 
   function restore(data) {
     if (data?.version === 1) return migrate(data.books);
-    if (data?.version !== 2 && data?.version !== 3) throw new Error('未知的备份版本');
+    if (data?.version !== 2 && data?.version !== 3 && data?.version !== 4)
+      throw new Error('未知的备份版本');
     return validate(data.books);
   }
 
@@ -247,6 +237,8 @@ function createLibrary(catalog) {
     if (page === 'rec' && order === 'new') return result;
     const sorters = {
       finished: byFinished,
+      rating: features.byRating,
+      progress: features.byProgress,
       new: (a, b) => b.added - a.added,
       old: (a, b) => a.added - b.added,
       update: (a, b) => b.updated - a.updated,
@@ -262,6 +254,7 @@ function createLibrary(catalog) {
     planFor,
     restore,
     migrate,
+    validate,
     restorePicks,
     shelveBooks,
     readRecords,

@@ -13,7 +13,7 @@ test('offline build contains the source scripts, images and license', () => {
   assert.match(html, /MIT License/);
   assert.doesNotMatch(html, /<script\s+src=|<link\s+rel="stylesheet"|@import/);
   const scripts = Array.from(html.matchAll(/<script>([\s\S]*?)<\/script>/g), (match) => match[1]);
-  assert.equal(scripts.length, 4);
+  assert.equal(scripts.length, 11);
   new Script(scripts.join('\n'));
   const assets = ['landscape', 'covers-1', 'covers-2'];
   for (const season of ['spring', 'summer', 'autumn', 'winter']) {
