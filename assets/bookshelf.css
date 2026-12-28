@@ -1,0 +1,1864 @@
+/* Shelf geometry describes the usable WebView rectangle, not screen resolution. */
+:root {
+  --gutter: clamp(18px, 4vw, 72px);
+  --nav-size: 60px;
+  --section-gap: clamp(12px, 1.85vh, 19px);
+  --hero-height: clamp(116px, 20.2vh, 194px);
+  --resume-cover: 40px;
+  --meta-space: 114px;
+  --min-cover: 97px;
+  --resume-pad: 10px;
+  --tool-height: 34px;
+  --tool-pad: 8px;
+  --books-gap: clamp(17px, 2.15vw, 38px);
+  --shelf-start: clamp(17px, 2.65vh, 27px);
+  --hero-title: clamp(1.65rem, 3.85vh, 2.15rem);
+}
+html {
+  scroll-padding-block: calc(var(--nav-size) + 12px) 16px;
+}
+body,
+input,
+textarea,
+button,
+select,
+time,
+.stats,
+.status,
+.meter,
+#timerPill {
+  font-variant-numeric: tabular-nums;
+}
+h1,
+h2,
+h3,
+.name,
+.resumeTitle strong {
+  letter-spacing: -0.025em;
+}
+:focus-visible {
+  outline: var(--focus-ring);
+}
+::placeholder {
+  color: var(--faint);
+  opacity: 1;
+}
+::selection {
+  background: var(--selection);
+}
+::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--scroll-thumb);
+  background-clip: padding-box;
+  border: 2.5px solid transparent;
+  border-radius: var(--pill);
+}
+::-webkit-scrollbar-thumb:hover,
+::-webkit-scrollbar-thumb:active {
+  background-color: var(--scroll-hover);
+}
+.wrap {
+  width: min(1440px, calc(100% - 2 * var(--gutter)));
+  margin-inline: auto;
+}
+
+/* The only blurred surfaces. Book tiles and their children never use backdrop filters. */
+header,
+.bar,
+.resume,
+dialog[open],
+#menu:not([hidden]) {
+  backdrop-filter: var(--glass-filter);
+}
+header {
+  position: sticky;
+  top: 0;
+  z-index: 8;
+  background: var(--header-frost);
+  border-bottom: var(--hairline);
+}
+header .wrap,
+nav,
+.actions,
+.heroTitle,
+.sceneTools,
+.stats,
+.tools,
+#readingTools,
+.views,
+.sort,
+.search {
+  display: flex;
+  align-items: center;
+}
+header .wrap {
+  height: var(--nav-size);
+  gap: clamp(20px, 4vw, 70px);
+}
+.brand {
+  font: 750 1.38rem/1.2 var(--serif);
+  letter-spacing: 0.015em;
+  color: var(--green);
+  gap: 7px;
+}
+.brand svg {
+  width: 32px;
+  height: 32px;
+}
+nav {
+  gap: clamp(3px, 0.75vw, 12px);
+}
+header button {
+  white-space: nowrap;
+}
+nav button,
+.actions button {
+  gap: 6px;
+  min-height: 35px;
+  padding: 0 12px;
+  color: var(--grey);
+  border-radius: var(--radius-control);
+  font-size: 0.9rem;
+  font-weight: 540;
+}
+nav button svg,
+.actions button svg {
+  width: 17px;
+  height: 17px;
+}
+nav button:hover,
+#settings:hover,
+#manage:hover {
+  color: var(--ink);
+  background: var(--hover-wash);
+}
+nav button.active {
+  background: var(--selection);
+  color: var(--green);
+  font-weight: 650;
+}
+.actions {
+  margin-left: auto;
+  gap: 7px;
+}
+#settings,
+#manage {
+  background: var(--field-wash);
+  color: var(--ink);
+}
+#settings {
+  width: 35px;
+  padding: 0;
+}
+#settings svg {
+  width: 19px;
+  height: 19px;
+}
+.actions .primary {
+  color: var(--on-green);
+  padding-inline: 15px;
+  font-weight: 600;
+}
+.actions .primary svg {
+  width: 18px;
+  height: 18px;
+}
+
+.hero {
+  container-type: size;
+  isolation: isolate;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: clamp(12px, 2vh, 24px);
+  padding: 0 clamp(22px, 3.05vw, 54px);
+  overflow: hidden;
+  margin-top: var(--section-gap);
+  height: var(--hero-height);
+  border-radius: var(--radius-panel);
+  color: var(--hero-ink);
+  background:
+    radial-gradient(
+      ellipse at 50% 120%,
+      color-mix(in srgb, var(--mist) 28%, transparent),
+      transparent 67%
+    ),
+    var(--hero-paper);
+  box-shadow: var(--panel-shadow);
+}
+.hero::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  box-shadow: var(--calm-rule), var(--shine);
+  pointer-events: none;
+  border-radius: inherit;
+}
+#sky {
+  position: absolute;
+  inset: 0 0 0 auto;
+  height: 100%;
+  width: min(76%, calc(var(--hero-height) * 3.78));
+  object-fit: cover;
+  object-position: 86% 46%;
+  mask-image: var(--artwork-mask);
+  pointer-events: none;
+  z-index: -1;
+}
+/* On very wide banners extend the distant half of this same illustration.
+   The reader, the moon and all foreground details keep their original aspect. */
+.horizon {
+  display: none;
+}
+@container (aspect-ratio > 5.4) {
+  [data-banner='full'] .horizon {
+    display: block;
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    right: calc(var(--hero-height) * 1.82);
+    width: min(calc(70% - var(--hero-height) * 1.82), calc(var(--hero-height) * 3.08));
+    overflow: hidden;
+    z-index: -2;
+    pointer-events: none;
+    mask-image: var(--landscape-fade);
+  }
+  .horizon img {
+    position: absolute;
+    top: -10%;
+    left: 0;
+    width: 200%;
+    height: 120%;
+  }
+  [data-banner='full'] #sky {
+    width: calc(var(--hero-height) * 3.64);
+    object-position: right center;
+    mask-image: var(--landscape-join);
+  }
+}
+.heroTitle {
+  gap: 20px;
+}
+.hero h1 {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  font-size: var(--hero-title);
+  font-weight: 680;
+  line-height: 1.18;
+}
+.hero h1 svg {
+  width: 1.05em;
+  height: 0.94em;
+}
+.sceneTools {
+  gap: 6px;
+}
+.sceneTools button {
+  color: inherit;
+  background: var(--scene-control);
+  box-shadow: var(--calm-rule);
+  height: 28px;
+  font: 500 0.78rem/1 var(--font-ui);
+  border-radius: var(--pill);
+}
+#changeScene {
+  padding: 0 10px;
+  gap: 5px;
+}
+#toggleBanner {
+  width: 28px;
+}
+.sceneTools button:hover,
+.stats button:hover {
+  background: var(--scene-hover);
+  color: var(--hero-ink);
+}
+.stats {
+  gap: clamp(11px, 1.6vw, 27px);
+  margin-left: -8px;
+}
+.stats > * {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 5px 8px;
+  white-space: nowrap;
+  font-size: 0.875rem;
+  line-height: 1.2;
+  font-weight: 500;
+  color: color-mix(in srgb, var(--hero-ink) 87%, transparent);
+  border-radius: var(--radius-control);
+}
+.stats b {
+  color: var(--hero-ink);
+  font-size: 1.46rem;
+  font-weight: 640;
+  letter-spacing: -0.035em;
+}
+.stats button[aria-pressed='true'] {
+  background: var(--scene-control);
+  color: var(--hero-ink);
+}
+.stats > * + *::before {
+  content: '';
+  position: absolute;
+  left: clamp(-14px, -0.8vw, -6px);
+  width: 1px;
+  height: 40%;
+  top: 31%;
+  background: var(--scene-divider);
+}
+[data-banner='compact'] .hero {
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: clamp(24px, 4vw, 65px);
+  height: 58px;
+  padding-inline: 20px;
+  --hero-title: 1.27rem;
+  border-radius: calc(var(--radius-panel) - 3px);
+}
+[data-banner='compact'] #toggleBanner svg {
+  transform: rotate(180deg);
+}
+[data-banner='compact'] .stats {
+  gap: 10px;
+}
+[data-banner='compact'] .stats b {
+  font-size: 1.05rem;
+}
+[data-banner='compact'] .stats > * {
+  font-size: 0.8125rem;
+}
+[data-banner='compact'] .stats > * + *::before {
+  left: -5px;
+}
+[data-banner='compact'] #sky {
+  width: min(32%, 345px);
+  object-position: right 47%;
+}
+
+/* One sheet for the active book, with a stable reading column across switches. */
+.resume,
+.bar {
+  display: grid;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  margin-top: var(--section-gap);
+  background: var(--frost);
+  border: var(--hairline);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--ambient);
+}
+.resume {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: clamp(12px, 2.15vw, 34px);
+  padding: var(--resume-pad) clamp(12px, 1.55vw, 24px) var(--resume-pad) var(--resume-pad);
+}
+.resume:has(.bookSwitch) {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+.resumeCopy {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(175px, 0.85fr) minmax(0, 1.4fr);
+  gap: clamp(15px, 2.5vw, 40px);
+  align-items: center;
+}
+.resumeBook {
+  min-width: 0;
+  text-align: left;
+  justify-content: flex-start;
+  gap: 14px;
+  border-radius: var(--radius-cover);
+}
+.resumeBook .cover {
+  flex: none;
+  width: var(--resume-cover);
+  border-radius: calc(var(--radius-panel) - var(--resume-pad) - 2px);
+  box-shadow: var(--book-shadow);
+}
+.resumeBook .typographic strong {
+  font-size: 0.64rem;
+  line-height: 1.23;
+  -webkit-line-clamp: 3;
+}
+.resumeBook .typographic small {
+  display: none;
+}
+.resumeTitle {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.resumeTitle small {
+  color: var(--green);
+  font-size: 0.765625rem;
+  font-weight: 640;
+  line-height: 1.45;
+}
+.resumeTitle strong {
+  font-size: 1.03rem;
+  font-weight: 660;
+  line-height: 1.5;
+}
+.resumeProgress {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.resumeText,
+.resumeActions,
+.bookSwitch {
+  display: flex;
+  align-items: center;
+}
+.resumeText {
+  min-width: 0;
+  color: var(--grey);
+  font-size: 0.79rem;
+  gap: 6px 14px;
+  justify-content: space-between;
+  line-height: 1.45;
+}
+.resumeText strong {
+  color: var(--ink);
+  font-weight: 570;
+  flex: none;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 0.855rem;
+}
+.resumeTrack {
+  height: 4px;
+  border-radius: var(--pill);
+  background: var(--track);
+  overflow: hidden;
+}
+.resumeTrack i,
+.jacketLine i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--green);
+}
+.resumeActions {
+  gap: 8px;
+}
+.resumeActions button {
+  min-height: 35px;
+  padding: 5px 13px;
+  font-size: 0.875rem;
+  gap: 6px;
+  font-weight: 580;
+  border-radius: var(--radius-control);
+}
+.resumeActions .plain {
+  background: var(--control);
+  border: var(--hairline);
+  color: var(--ink);
+}
+.resumeActions .plain:hover {
+  background: var(--hover-wash);
+}
+.bookSwitch {
+  gap: 5px;
+  font-size: 0.77rem;
+  white-space: nowrap;
+  color: var(--grey);
+}
+.switchBook {
+  width: 29px;
+  height: 29px;
+  border-radius: var(--pill);
+  color: var(--ink);
+  background: var(--field-wash);
+}
+.switchBook:hover {
+  background: var(--hover-wash);
+  color: var(--green);
+}
+
+/* One row until the labels stop fitting. Native select menus remain keyboard accessible. */
+.bar {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  padding: var(--tool-pad);
+  gap: clamp(7px, 0.83vw, 14px);
+  border-radius: calc(var(--radius-control) + var(--tool-pad));
+  font-size: 0.85rem;
+  margin-bottom: var(--shelf-start);
+}
+.tabs {
+  --inset: 3px;
+  position: relative;
+  display: grid;
+  isolation: isolate;
+  grid-template-columns: repeat(var(--segments), minmax(0, 1fr));
+  width: calc(var(--segments) * clamp(50px, 5vw, 76px));
+  padding: var(--inset);
+  border-radius: var(--pill);
+  background: var(--field-wash);
+  height: var(--tool-height);
+  box-shadow: var(--calm-rule);
+}
+.tabs .segmentIndicator {
+  border-radius: inherit;
+  background: var(--selected-control);
+  box-shadow: var(--thumb-shadow);
+  position: absolute;
+  inset-block: var(--inset);
+  left: var(--inset);
+  width: calc((100% - var(--inset) * 2) / var(--segments));
+  transform: translateX(calc(100% * var(--picked)));
+  transition: transform var(--glide);
+  z-index: -1;
+  pointer-events: none;
+}
+.tabs button {
+  border-radius: inherit;
+  font-size: inherit;
+  font-weight: 510;
+  color: var(--grey);
+  min-height: 0;
+  white-space: nowrap;
+}
+.tabs .active,
+.tabs button:hover {
+  color: var(--ink);
+}
+.tabs .active {
+  font-weight: 650;
+}
+.tabs button:focus-visible {
+  outline-offset: 1px;
+}
+.tools {
+  gap: clamp(5px, 0.68vw, 12px);
+  min-width: 0;
+}
+.search,
+.sort,
+.views,
+#readingTools button {
+  height: var(--tool-height);
+  color: var(--ink);
+  border-radius: var(--radius-control);
+  background: var(--field-wash);
+  min-width: 0;
+}
+.sort {
+  position: relative;
+  flex: none;
+}
+.sort select {
+  max-width: clamp(98px, 9.5vw, 142px);
+  min-width: 0;
+  text-overflow: ellipsis;
+  padding-inline: 11px 28px;
+  border-radius: inherit;
+}
+.sort > svg {
+  position: absolute;
+  right: 9px;
+  pointer-events: none;
+  color: var(--grey);
+}
+select option {
+  background: var(--surface);
+  color: var(--ink);
+}
+.search {
+  flex: 1;
+  border-radius: var(--pill);
+  background: var(--control);
+  color: var(--grey);
+  box-shadow: var(--calm-rule);
+  padding: 0 13px;
+  gap: 8px;
+}
+.search input {
+  background: none;
+  outline: none;
+  border: 0;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  color: var(--ink);
+}
+.search:focus-within {
+  outline: var(--focus-ring);
+  outline-offset: 1px;
+}
+.views {
+  padding: 3px;
+  gap: 2px;
+  flex: none;
+}
+.views button {
+  height: 100%;
+  width: 30px;
+  color: var(--grey);
+  border-radius: calc(var(--radius-control) - 3px);
+}
+.views svg,
+.tools svg {
+  width: 16px;
+  height: 16px;
+}
+.views .active {
+  color: var(--green);
+  background: var(--selected-control);
+  box-shadow: var(--thumb-shadow);
+}
+#readingTools {
+  gap: 4px;
+}
+#readingTools button {
+  font: inherit;
+  gap: 6px;
+  background: transparent;
+  white-space: nowrap;
+  padding-inline: 10px;
+}
+#readingTools .toolBtn:last-child {
+  color: var(--green);
+  background: var(--selection);
+  font-weight: 600;
+}
+#readingTools button:hover,
+.sort:hover,
+.views button:not(.active):hover,
+#readingTools .applied {
+  background: var(--hover-wash);
+}
+#readingTools .toolBtn:last-child:hover {
+  background: var(--leaf-soft);
+}
+#readingTools .clearFilter {
+  padding-inline: 5px;
+  color: var(--grey);
+}
+#readingTools b {
+  font-size: 0.73rem;
+  border-radius: var(--pill);
+  min-width: 17px;
+  line-height: 17px;
+  background: var(--green);
+  color: var(--on-green);
+}
+
+/* Use the client height remaining above the fold to choose cover size.
+   Reserve space for title, author and status. Use the full height even in compact
+   mode, so folding the banner reveals more books without rearranging columns. */
+#books.grid:not(.recs) {
+  --resume-space: 0px;
+  --bar-space: calc(var(--tool-height) + 2 * var(--tool-pad) + 2px);
+  --above: calc(
+    var(--nav-size) + 1px + var(--section-gap) * 2 + var(--hero-height) + var(--resume-space) +
+      var(--bar-space) + var(--shelf-start)
+  );
+  --cover-limit: clamp(
+    var(--min-cover),
+    calc((100dvh - var(--above) - var(--meta-space)) / 1.5),
+    202px
+  );
+  --column-min: clamp(102px, calc(var(--cover-limit) * 0.907), 167px);
+  grid-template-columns: repeat(auto-fill, minmax(var(--column-min), 1fr));
+  column-gap: var(--books-gap);
+  row-gap: clamp(22px, 3.8vh, 42px);
+  padding: 0 4px;
+  align-items: start;
+}
+#extraShelf:not([hidden]) ~ #books.grid:not(.recs) {
+  --resume-space: calc(
+    var(--resume-cover) * 1.5 + 2 * var(--resume-pad) + 2px + var(--section-gap)
+  );
+}
+#books.grid:not(.recs) .book {
+  width: 100%;
+  max-width: var(--cover-limit);
+  justify-self: center;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+#books.grid:not(.recs) .meta {
+  display: contents;
+}
+#books.grid:not(.recs) .booktop {
+  margin-top: 10px;
+  min-width: 0;
+}
+#books.grid:not(.recs) .name {
+  font-size: 0.925rem;
+  line-height: 1.42;
+  font-weight: 630;
+  margin: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+#books.grid:not(.recs) .author {
+  font-size: 0.8125rem;
+  line-height: 1.55;
+  margin-top: 1px;
+}
+#books.grid:not(.recs) .sides {
+  order: 1;
+  margin-top: 6px;
+}
+#books.grid:not(.recs) .cardTraits,
+#books.grid:not(.recs) .recordSummary {
+  order: 2;
+  margin-top: 5px;
+  gap: 3px 6px;
+  min-height: 0;
+}
+#books.grid:not(.recs) .recordSummary button,
+#books.grid:not(.recs) .cardTraits {
+  font-size: 0.75rem;
+}
+#books.grid:not(.recs) .cardTraits .ellipsis {
+  min-width: 0;
+}
+#books.grid:not(.recs) .cardTraits svg {
+  width: 13px;
+  height: 13px;
+}
+#books:not(.recs) .status {
+  height: 26px;
+  border-radius: var(--pill);
+  padding-left: 8px;
+  font-size: 0.77rem;
+  font-weight: 520;
+}
+#books:not(.recs) .status select {
+  padding: 0 20px 0 4px;
+  border-radius: inherit;
+}
+#books:not(.recs) .status svg {
+  width: 13px;
+  height: 13px;
+}
+#books:not(.recs) .status > svg:last-child {
+  right: 5px;
+  width: 12px;
+}
+#books:not(.recs) .more {
+  width: 27px;
+  height: 26px;
+  border-radius: var(--pill);
+}
+.jacket {
+  position: relative;
+  min-width: 0;
+  flex: none;
+  border-radius: var(--radius-cover);
+}
+.jacket .art {
+  border-radius: inherit;
+}
+.jacketBadge {
+  position: absolute;
+  bottom: 9px;
+  right: 7px;
+  max-width: calc(100% - 14px);
+  color: var(--jacket-ink);
+  background: var(--jacket-tint);
+  padding: 2px 7px;
+  border-radius: var(--pill);
+  font-size: 0.7125rem;
+  font-weight: 570;
+  line-height: 1.45;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+.jacketLine {
+  position: absolute;
+  inset: auto 4px 2px;
+  height: 3px;
+  background: var(--jacket-tint);
+  border-radius: var(--pill);
+  box-shadow: 0 0 0 1px var(--track-edge);
+  pointer-events: none;
+}
+.jacketLine i {
+  background: var(--jacket-progress);
+}
+.jacketActions {
+  display: flex;
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  transform: translateX(-50%);
+  border-radius: 12px;
+  padding: 3px;
+  width: min(112px, calc(100% - 10px));
+  justify-content: space-around;
+  color: var(--ink);
+  background: var(--jacket-glow), var(--jacket-layer);
+  box-shadow: var(--thumb-shadow), var(--panel-shadow);
+  opacity: 0;
+  pointer-events: none;
+}
+.jacketAction {
+  flex: 1;
+  min-width: 0;
+  color: inherit;
+  height: 30px;
+  border-radius: 9px;
+}
+.jacketAction:hover {
+  color: var(--green);
+  background: var(--hover-wash);
+}
+.list .jacket {
+  width: 74px;
+}
+.list .jacket .art {
+  width: 100%;
+}
+.list .jacketActions {
+  display: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .jacket:hover,
+  .book > .art:hover {
+    transform: translateY(-3px);
+  }
+  .jacket:hover .cover,
+  .book > .art:hover .cover {
+    box-shadow: var(--book-lift);
+  }
+  .jacket:hover .jacketActions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .jacket:hover .jacketBadge {
+    opacity: 0;
+  }
+}
+.jacket:has(:focus-visible) .jacketActions {
+  opacity: 1;
+  pointer-events: auto;
+}
+.jacket:has(:focus-visible) .jacketBadge {
+  opacity: 0;
+}
+.jacket,
+.book > .art {
+  transition: transform var(--lift);
+}
+.jacketActions,
+.jacketBadge {
+  transition: opacity var(--quick);
+}
+.jacket .cover,
+.book > .art .cover {
+  transition: box-shadow var(--lift);
+}
+
+#menu,
+dialog {
+  background: var(--overlay);
+  box-shadow: var(--shine), var(--floating-shadow);
+  border: var(--hairline);
+}
+#menu {
+  z-index: 12;
+  border-radius: 15px;
+}
+#menu button {
+  border-radius: 9px;
+}
+dialog {
+  border-radius: 20px;
+}
+dialog[open] {
+  animation: sheet-in var(--lift);
+}
+@keyframes sheet-in {
+  from {
+    opacity: 0;
+    transform: scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+.mhead {
+  background: var(--overlay);
+}
+.preferences .preferenceRows {
+  background: var(--field-wash);
+  border-radius: 14px;
+  padding-inline: 15px;
+}
+.preferences .preferenceRows > * {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 45px;
+  font-size: 0.92rem;
+  cursor: pointer;
+}
+.preferences .preferenceRows > * + * {
+  border-top: var(--hairline);
+}
+#pickSetting span {
+  font-size: 0.86rem;
+  color: var(--grey);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+#compactSetting {
+  appearance: none;
+  margin: 0;
+  width: 38px;
+  height: 23px;
+  padding: 3px;
+  border-radius: var(--pill);
+  background: var(--scroll-thumb);
+  cursor: pointer;
+}
+#compactSetting::after {
+  content: '';
+  display: block;
+  width: 17px;
+  height: 17px;
+  background: var(--gradient-light);
+  border-radius: var(--pill);
+  box-shadow: var(--thumb-shadow);
+}
+#compactSetting:checked {
+  background: var(--green);
+}
+#compactSetting:checked::after {
+  transform: translateX(15px);
+  background: var(--on-green);
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+  .jacket:hover,
+  .book > .art:hover {
+    transform: none;
+  }
+}
+
+@media (max-height: 680px) and (min-width: 671px) {
+  :root {
+    --nav-size: 52px;
+    --hero-height: clamp(88px, 18.9vh, 128px);
+    --section-gap: 9px;
+    --resume-cover: 34px;
+    --resume-pad: 8px;
+    --tool-height: 32px;
+    --tool-pad: 7px;
+    --shelf-start: 15px;
+  }
+  .hero {
+    gap: 9px;
+  }
+  .stats b {
+    font-size: 1.26rem;
+  }
+  .resumeTitle strong {
+    font-size: 0.94rem;
+  }
+  .resumeProgress {
+    gap: 7px;
+  }
+}
+@media (max-height: 635px) and (min-width: 671px) {
+  :root {
+    --meta-space: 105px;
+  }
+  #books.grid:not(.recs) .name {
+    font-size: 0.89rem;
+    line-height: 1.32;
+  }
+  #books.grid:not(.recs) .booktop {
+    margin-top: 7px;
+  }
+  #books.grid:not(.recs) .sides {
+    margin-top: 4px;
+  }
+  #books.grid:not(.recs) .author {
+    font-size: 0.79rem;
+  }
+}
+@media (max-height: 574px) and (min-width: 671px) {
+  :root {
+    --nav-size: 46px;
+    --hero-height: 86px;
+    --section-gap: 7px;
+    --resume-cover: 30px;
+    --resume-pad: 6px;
+    --shelf-start: 12px;
+    --tool-height: 30px;
+    --tool-pad: 6px;
+    --hero-title: 1.36rem;
+  }
+  .hero {
+    gap: 4px;
+  }
+  .resume {
+    border-radius: 14px;
+  }
+  .stats button,
+  .stats span {
+    font-size: 0.78rem;
+  }
+  .stats b {
+    font-size: 1.1rem;
+  }
+  #books.grid:not(.recs) .booktop {
+    margin-top: 6px;
+  }
+  #books.grid:not(.recs) .sides {
+    margin-top: 2px;
+  }
+}
+@media (max-height: 515px) and (min-width: 671px) {
+  :root {
+    --hero-height: 64px;
+    --section-gap: 6px;
+    --resume-cover: 28px;
+    --tool-pad: 5px;
+    --shelf-start: 10px;
+  }
+  .hero {
+    flex-direction: row;
+    justify-content: flex-start;
+    align-items: center;
+    gap: 24px;
+    padding: 0 18px;
+  }
+  .hero h1 {
+    font-size: 1.125rem;
+  }
+  .heroTitle {
+    gap: 9px;
+  }
+  .hero h1 svg {
+    display: none;
+  }
+  .stats {
+    gap: 6px;
+  }
+  .stats > * {
+    padding-inline: 4px;
+  }
+  .stats > * + *::before {
+    left: -3px;
+  }
+  .horizon {
+    visibility: hidden;
+  }
+  [data-banner='full'] #sky {
+    mask-image: var(--artwork-mask);
+  }
+}
+@media (max-width: 1150px) {
+  :root {
+    --gutter: 3.4vw;
+  }
+  header .wrap {
+    gap: 21px;
+  }
+  nav {
+    gap: 3px;
+  }
+  nav button {
+    padding-inline: 10px;
+  }
+  .actions {
+    gap: 5px;
+  }
+  .resume {
+    gap: 16px;
+  }
+  .resumeCopy {
+    gap: 16px;
+    grid-template-columns: minmax(160px, 0.62fr) minmax(0, 1.25fr);
+  }
+  .resumeText {
+    flex-wrap: wrap;
+    gap: 2px 12px;
+  }
+  .resumeProgress {
+    gap: 6px;
+  }
+  .bar {
+    gap: 7px;
+  }
+  #readingTools button {
+    padding-inline: 7px;
+  }
+  .views button {
+    width: 27px;
+  }
+}
+@media (max-width: 1060px) {
+  .manageLabel {
+    display: none;
+  }
+  #manage {
+    width: 35px;
+    padding: 0;
+  }
+  #readingTools button {
+    padding-inline: 8px;
+  }
+  #readingTools .toolBtn:first-child span {
+    display: none;
+  }
+  .resumeActions button {
+    padding-inline: 10px;
+  }
+  .heroTitle {
+    gap: 12px;
+  }
+  .stats {
+    gap: 10px;
+  }
+  .stats > * + *::before {
+    left: -5px;
+  }
+}
+@media (max-width: 965px) {
+  header .wrap {
+    gap: 12px;
+  }
+  nav button {
+    padding-inline: 8px;
+    font-size: 0.84rem;
+  }
+  .actions .primary {
+    padding-inline: 11px;
+    font-size: 0.85rem;
+  }
+  #readingTools .toolBtn span {
+    display: none;
+  }
+  .search {
+    padding: 0 9px;
+    gap: 6px;
+  }
+  .bar {
+    font-size: 0.8rem;
+    gap: 6px;
+  }
+  .tabs {
+    width: calc(var(--segments) * 46px);
+  }
+  .bar .sort select {
+    max-width: 99px;
+    padding-inline: 8px 23px;
+  }
+  .resume {
+    gap: 12px;
+  }
+  .resumeCopy {
+    grid-template-columns: minmax(140px, 0.74fr) minmax(0, 1.16fr);
+    gap: 12px;
+  }
+  .resumeBook {
+    gap: 10px;
+  }
+  .bookSwitch {
+    gap: 3px;
+  }
+  .bookSwitch span {
+    display: none;
+  }
+  .hero h1 {
+    gap: 7px;
+  }
+  .stats > * {
+    font-size: 0.815rem;
+    gap: 4px;
+    padding-inline: 6px;
+  }
+  .stats b {
+    font-size: 1.19rem;
+  }
+  .hero {
+    padding-inline: 22px;
+  }
+  [data-banner='compact'] #sky {
+    width: 22%;
+  }
+}
+@media (max-width: 875px) {
+  nav button svg {
+    display: none;
+  }
+  .resumeText {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #readingTools {
+    gap: 1px;
+  }
+  .views button {
+    width: 24px;
+  }
+  .bar {
+    gap: 4px;
+  }
+  .bar .sort select {
+    max-width: 89px;
+  }
+  .tabs {
+    width: calc(var(--segments) * 43px);
+  }
+  [data-banner='compact'] .hero {
+    gap: 18px;
+  }
+  [data-banner='compact'] .hero h1 svg {
+    display: none;
+  }
+  [data-banner='compact'] .stats {
+    gap: 4px;
+  }
+  [data-banner='compact'] .stats > * + *::before {
+    left: -2px;
+  }
+}
+@media (min-width: 671px) and (max-width: 760px) {
+  :root {
+    --gutter: 15px;
+  }
+  .brand {
+    font-size: 1.15rem;
+    gap: 5px;
+  }
+  .brand svg {
+    width: 27px;
+    height: 27px;
+  }
+  nav button {
+    padding-inline: 6px;
+  }
+  .hero {
+    padding-inline: 16px;
+  }
+  .hero h1 svg {
+    display: none;
+  }
+  .stats {
+    gap: 5px;
+  }
+  .stats > * {
+    padding-inline: 4px;
+  }
+  .stats > * + *::before {
+    left: -3px;
+  }
+  #sky {
+    max-width: 60%;
+  }
+  .resume {
+    gap: 9px;
+  }
+  .resumeCopy {
+    grid-template-columns: minmax(124px, 0.62fr) minmax(0, 1.2fr);
+    gap: 10px;
+  }
+  .resumeText {
+    font-size: 0.75rem;
+  }
+  .resumeActions {
+    gap: 5px;
+  }
+  .resumeActions button {
+    padding-inline: 8px;
+    gap: 4px;
+  }
+  .bar .sort select {
+    max-width: 86px;
+  }
+}
+@media (max-width: 875px) and (min-width: 671px) and (max-height: 515px) {
+  .hero .stats {
+    gap: 8px;
+  }
+  .hero .stats b {
+    font-size: 0.94rem;
+  }
+  .hero .stats > * {
+    padding-inline: 3px;
+    font-size: 0.75rem;
+  }
+  .hero .stats > * + *::before {
+    left: -4px;
+  }
+  [data-banner='full'] #sky {
+    width: 20%;
+  }
+}
+/* Short laptop work areas at high scaling, including the native window frame. */
+@media (max-height: 485px) and (min-width: 671px) {
+  :root {
+    --nav-size: 40px;
+    --hero-height: 50px;
+    --section-gap: 4px;
+    --resume-cover: 24px;
+    --resume-pad: 4px;
+    --tool-height: 28px;
+    --tool-pad: 4px;
+    --shelf-start: 8px;
+    --meta-space: 91px;
+    --min-cover: 84px;
+  }
+  header button,
+  nav button,
+  .actions button {
+    min-height: 31px;
+  }
+  [data-banner='compact'] .hero {
+    height: 42px;
+  }
+  .resumeTitle {
+    gap: 0;
+  }
+  .resumeTitle strong {
+    font-size: 0.82rem;
+  }
+  .resumeTitle small {
+    font-size: 0.7rem;
+  }
+  .resumeProgress {
+    gap: 5px;
+  }
+  .resumeText {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 8px;
+    font-size: 0.73rem;
+  }
+  .resumeText strong {
+    font-size: 0.76rem;
+  }
+  .resumeActions button {
+    min-height: 32px;
+  }
+  #books.grid:not(.recs) .name {
+    font-size: 0.81rem;
+  }
+  #books.grid:not(.recs) .author {
+    font-size: 0.75rem;
+  }
+  #books.grid:not(.recs) .status {
+    height: 24px;
+    padding-left: 5px;
+  }
+  #books.grid:not(.recs) .status > svg:first-child {
+    display: none;
+  }
+  #books.grid:not(.recs) .more {
+    width: 24px;
+    height: 24px;
+  }
+}
+@media (max-width: 670px) {
+  :root {
+    --gutter: 16px;
+    --nav-size: 85px;
+    --hero-height: 139px;
+    --section-gap: 12px;
+    --shelf-start: 18px;
+    --tool-height: 34px;
+    --resume-cover: 34px;
+    --hero-title: 1.48rem;
+    --resume-pad: 10px;
+  }
+  header .wrap {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 4px 0;
+    padding-block: 6px;
+  }
+  .brand {
+    font-size: 1.25rem;
+    gap: 5px;
+  }
+  .brand svg {
+    width: 29px;
+    height: 29px;
+  }
+  nav {
+    grid-area: 2/1/3/-1;
+    justify-content: space-between;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 4px;
+  }
+  nav button {
+    padding: 0;
+    min-height: 32px;
+  }
+  .hero {
+    padding-inline: 18px;
+    gap: 10px;
+  }
+  .heroTitle {
+    gap: 5px;
+    flex-direction: column-reverse;
+    align-items: flex-start;
+  }
+  .heroTitle h1 {
+    font-weight: 670;
+  }
+  .stats {
+    gap: 1px;
+    margin-left: -4px;
+  }
+  .stats > * {
+    font-size: 0.76rem;
+    padding: 4px;
+    gap: 2px;
+    border-radius: 8px;
+  }
+  .stats b {
+    font-size: 1rem;
+  }
+  .stats > * + *::before {
+    display: none;
+  }
+  .sceneTools button {
+    font-size: 0.725rem;
+    height: 25px;
+  }
+  #toggleBanner {
+    width: 25px;
+  }
+  #changeScene {
+    padding: 0 7px;
+    gap: 4px;
+  }
+  #sky {
+    width: 70%;
+    object-position: 85% 51%;
+    mask-image: linear-gradient(90deg, var(--mask-start) 4%, var(--mask-solid) 50%);
+  }
+  [data-banner='compact'] .hero {
+    flex-direction: column;
+    height: 87px;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 6px;
+    padding-inline: 14px;
+  }
+  [data-banner='compact'] .heroTitle {
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+  }
+  [data-banner='compact'] #sky {
+    width: 50%;
+  }
+  [data-banner='compact'] .stats {
+    gap: 0;
+  }
+  [data-banner='compact'] .stats > * {
+    font-size: 0.76rem;
+  }
+  [data-banner='compact'] .stats b {
+    font-size: 0.96rem;
+  }
+  .resume {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: 10px 12px;
+    gap: 9px 14px;
+  }
+  .resumeCopy {
+    grid-template-columns: minmax(128px, 1fr) minmax(125px, 1.1fr);
+  }
+  .resumeActions {
+    gap: 6px;
+  }
+  .resumeActions button {
+    padding: 6px 10px;
+    min-height: 34px;
+    font-size: 0.8125rem;
+  }
+  .resumeTitle strong {
+    font-size: 0.94rem;
+  }
+  .resumeText {
+    font-size: 0.75rem;
+  }
+  .resumeText strong {
+    font-size: 0.81rem;
+  }
+  .switchBook {
+    height: 28px;
+    width: 28px;
+  }
+  .bar {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 9px 6px;
+  }
+  .bar .tools {
+    grid-row: 1;
+    grid-column: 1/-1;
+    gap: 6px;
+  }
+  .tabs {
+    max-width: 278px;
+    width: 100%;
+  }
+  .views button {
+    width: 29px;
+  }
+  .bar .sort select {
+    max-width: 99px;
+  }
+  #readingTools {
+    gap: 3px;
+  }
+  #readingTools .toolBtn span {
+    display: inline;
+  }
+  #readingTools .toolBtn:first-child span {
+    display: inline;
+  }
+  #books.grid:not(.recs) {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 24px 4vw;
+    padding: 0 3px;
+  }
+  #books.grid:not(.recs) .book {
+    max-width: 100%;
+  }
+  .starter {
+    margin-block: 12px;
+  }
+  #welcome {
+    gap: 9px;
+    padding: 14px;
+    margin-top: 12px;
+  }
+}
+@media (max-width: 660px) {
+  .resume,
+  .resume:has(.bookSwitch) {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .resumeCopy {
+    grid-column: 1/-1;
+    grid-template-columns: minmax(90px, 0.84fr) minmax(135px, 1fr);
+    gap: 10px;
+  }
+  .resumeActions {
+    grid-column: 1;
+  }
+  .resumeActions button {
+    flex: 1;
+  }
+  .resume:not(:has(.bookSwitch)) .resumeActions {
+    grid-column: 1/-1;
+  }
+  .bookSwitch {
+    gap: 6px;
+  }
+  .bookSwitch span {
+    display: inline;
+  }
+  #books.grid:not(.recs) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  [data-banner='compact'] #sky {
+    width: 39%;
+  }
+}
+@media (max-width: 474px) {
+  :root {
+    --gutter: 14px;
+    --hero-height: clamp(108px, 15.8vh, 150px);
+    --section-gap: 9px;
+    --shelf-start: 13px;
+    --tool-pad: 6px;
+  }
+  .heroTitle {
+    gap: 2px;
+  }
+  .heroTitle h1 {
+    font-size: 1.25rem;
+  }
+  .resume {
+    padding: 8px 10px;
+    gap: 7px 10px;
+  }
+  .bar {
+    row-gap: 6px;
+  }
+  .hero {
+    gap: 5px;
+    padding-inline: 14px;
+  }
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(2, auto);
+    gap: 0 8px;
+  }
+  .stats > * {
+    justify-content: flex-start;
+    gap: 4px;
+    padding-block: 2px;
+  }
+  .stats b {
+    font-size: 0.94rem;
+  }
+  #sky {
+    width: 75%;
+    object-position: 84% 49%;
+  }
+  [data-banner='compact'] #sky {
+    display: none;
+  }
+  [data-banner='compact'] .stats {
+    display: flex;
+  }
+  #books.grid:not(.recs) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 7vw;
+    padding-inline: 6px;
+  }
+  .bar,
+  .tools {
+    display: grid;
+  }
+  .tools {
+    grid-template-columns: 1fr 1fr auto;
+  }
+  .bar .tools:has(.sort[hidden]) {
+    grid-template-columns: 1fr auto;
+  }
+  .bar .sort select {
+    width: 100%;
+    max-width: 100%;
+  }
+  .bar .search {
+    grid-column: 1/-1;
+    grid-row: 1;
+  }
+  .tabs {
+    min-width: 0;
+  }
+  #readingTools button {
+    padding: 0 7px;
+  }
+  #readingTools .toolBtn:first-child span {
+    display: none;
+  }
+  .views button {
+    width: 32px;
+  }
+}
+@media (min-width: 475px) and (max-width: 550px) {
+  :root {
+    --gutter: 12px;
+    --tool-pad: 6px;
+    --section-gap: 9px;
+    --hero-height: 120px;
+    --shelf-start: 13px;
+  }
+  .hero {
+    padding-inline: 13px;
+    gap: 6px;
+  }
+  .heroTitle h1 {
+    font-size: 1.25rem;
+  }
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(2, auto);
+    gap: 0 7px;
+  }
+  .stats > * {
+    padding: 2px 4px;
+    justify-content: flex-start;
+  }
+  .stats b {
+    font-size: 0.92rem;
+  }
+  [data-banner='compact'] .stats {
+    display: flex;
+  }
+  [data-banner='compact'] #sky {
+    display: none;
+  }
+  .bar .sort select {
+    max-width: 89px;
+  }
+  .bar .views button {
+    width: 25px;
+  }
+  .bar #readingTools .toolBtn:first-child span {
+    display: none;
+  }
+}
+@media (max-width: 670px) and (max-height: 810px) {
+  :root {
+    --section-gap: 7px;
+    --shelf-start: 12px;
+    --tool-height: 31px;
+    --tool-pad: 5px;
+    --nav-size: 78px;
+  }
+  .bar {
+    row-gap: 5px;
+  }
+  header .wrap {
+    padding-block: 4px;
+    row-gap: 2px;
+  }
+  nav button {
+    min-height: 30px;
+  }
+  .resume {
+    padding: 7px 9px;
+    row-gap: 5px;
+  }
+  #books.grid:not(.recs) .book {
+    max-width: clamp(106px, calc((100dvh - 536px) / 1.5), 164px);
+  }
+  #books.grid:not(.recs) .booktop {
+    margin-top: 6px;
+  }
+  #books.grid:not(.recs) .sides {
+    margin-top: 3px;
+  }
+  #books.grid:not(.recs) .name {
+    font-size: 0.87rem;
+    line-height: 1.32;
+  }
+  #books.grid:not(.recs) .author {
+    font-size: 0.775rem;
+  }
+}
+@media (max-width: 420px) {
+  #readingTools .toolBtn span {
+    display: none;
+  }
+  .resumeBook {
+    gap: 7px;
+  }
+  .resumeCopy {
+    grid-template-columns: minmax(90px, 0.74fr) minmax(0, 1fr);
+  }
+  .resumeTitle strong,
+  .resumeText strong {
+    font-size: 0.78rem;
+  }
+  .resumeText {
+    font-size: 0.72rem;
+  }
+  .bookSwitch span {
+    display: none;
+  }
+  .resumeActions button {
+    padding: 4px 7px;
+  }
+  .resume .resumeBook .cover {
+    width: 32px;
+  }
+  .bar .tools {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  }
+  .bar .sort select {
+    font-size: 0.78rem;
+    padding-left: 7px;
+  }
+  .views button {
+    width: 25px;
+  }
+}
+@media (max-width: 366px) {
+  :root {
+    --gutter: 10px;
+    --tool-pad: 6px;
+  }
+  .brand {
+    font-size: 1.04rem;
+  }
+  .brand svg {
+    width: 24px;
+  }
+  .actions .primary {
+    font-size: 0.8rem;
+    padding-inline: 8px;
+  }
+  nav button {
+    font-size: 0.76rem;
+  }
+  .resumeCopy {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.17fr);
+    gap: 5px;
+  }
+  .resumeProgress {
+    gap: 4px;
+  }
+  .resumeText strong {
+    font-size: 0.73rem;
+  }
+  .resumeActions button {
+    padding-inline: 5px;
+  }
+  .resume:has(.bookSwitch) {
+    column-gap: 6px;
+  }
+  .bookSwitch {
+    gap: 3px;
+  }
+  #readingTools {
+    gap: 0;
+  }
+  .bar .sort select {
+    font-size: 0.76rem;
+    padding-left: 6px;
+    padding-right: 18px;
+  }
+  .bar .sort > svg {
+    right: 4px;
+    width: 12px;
+  }
+  [data-banner='compact'] .stats > * {
+    font-size: 0.69rem;
+  }
+  [data-banner='compact'] .stats b {
+    font-size: 0.83rem;
+  }
+}

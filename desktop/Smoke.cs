@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using System.Drawing;
+using System.Runtime.InteropServices;
 namespace Yejian
 {
     internal sealed partial class BookshelfWindow
@@ -16,13 +17,188 @@ namespace Yejian
             string result=await core.ExecuteScriptAsync("(()=>{try{"+script+"}catch(err){return String(err)+' '+err.stack}})()");
             if(result!="true") throw new InvalidOperationException(step+" returned "+result);
         }
+        private int captionResult = -1;
+        private int textResult = -1;
+        partial void FrameColorSet(int attribute, int result)
+        {
+            if (attribute == DWMWA_CAPTION_COLOR) captionResult = result;
+            if (attribute == DWMWA_TEXT_COLOR) textResult = result;
+        }
+        [DllImport("user32.dll")]
+        private static extern bool PrintWindow(IntPtr hwnd, IntPtr deviceContext, uint flags);
+
+        private void CaptureFrame(string scene)
+        {
+            // Only the title bar of this isolated test window is retained.
+            int strip = PointToScreen(Point.Empty).Y - Top;
+            if (strip <= 0 || strip >= Height) return;
+            using (var image = new Bitmap(Width,Height,System.Drawing.Imaging.PixelFormat.Format24bppRgb))
+            {
+                using (var g = Graphics.FromImage(image))
+                {
+                    IntPtr dc = g.GetHdc();
+                    try { if (!PrintWindow(Handle,dc,2)) return; }
+                    finally { g.ReleaseHdc(dc); }
+                }
+                using (var title = image.Clone(new Rectangle(0,0,Width,strip),image.PixelFormat))
+                    title.Save(Path.Combine(Program.Data,scene+"-title.png"), System.Drawing.Imaging.ImageFormat.Png);
+            }
+        }
+
+        [DllImport("dwmapi.dll", ExactSpelling = true)]
+        private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out int value, int size);
+
+        private async Task CheckAppearance(CoreWebView2 core, string scene)
+        {
+            string css = await core.ExecuteScriptAsync(@"(()=>{
+                document.querySelector('#changeScene').click();
+                document.querySelector('[data-pick=" + scene + @"]').click();
+                const root = document.documentElement, style = getComputedStyle(root);
+                return [style.getPropertyValue('--caption-color').trim(),style.getPropertyValue('--caption-text').trim(),
+                    root.dataset.period === 'night' ? 'dark' : 'light'].join('|');
+            })()");
+            string[] values = css.Trim('"').Split('|');
+            Color bg, fg;
+            if (values.Length != 3 || !ReadColor(values[0],out bg) || !ReadColor(values[1],out fg))
+                throw new Exception("Invalid caption colors in CSS " + css);
+            var deadline = DateTime.UtcNow.AddSeconds(3);
+            while (DateTime.UtcNow < deadline && (captionColor != bg || captionText != fg ||
+                    darkFrame != (values[2] == "dark"))) await Task.Delay(25);
+            if (captionColor != bg || captionText != fg || darkFrame != (values[2] == "dark"))
+                throw new Exception("Native theme did not follow " + scene);
+            string check = "host only";
+            if (Environment.OSVersion.Version.Build >= 22000 && !SystemInformation.HighContrast)
+            {
+                int dark;
+                int result = DwmGetWindowAttribute(Handle, DWMWA_USE_IMMERSIVE_DARK_MODE, out dark, sizeof(int));
+                if (result == 0 && (dark != 0) != darkFrame)
+                    throw new Exception("DWM mode mismatch in " + scene);
+                if (captionResult != 0 || textResult != 0)
+                    throw new Exception("DWM rejected frame colors in " + scene);
+                check = String.Format("Set caption={0:X8} text={1:X8}, read dark={2:X8}/{3}",
+                    captionResult,textResult,result,dark);
+                if (Environment.GetEnvironmentVariable("YEJIAN_TEST_FRAMES") == "1")
+                {
+                    await Task.Delay(210);
+                    CaptureFrame(scene);
+                }
+            }
+            File.AppendAllText(Path.Combine(Program.Data, "themes.txt"), scene + " " + css + " " + check + Environment.NewLine);
+        }
+
+        // Optional read-only pass against a populated TestData library. Never called
+        // by the normal two-launch save and recovery test or by a release build.
+        private async Task CheckShelf(CoreWebView2 core)
+        {
+            string original = store.Read();
+            await AssertScript(core, @"const q=s=>document.querySelector(s);
+                if(!q('.resume') || !q('.bookSwitch') || !q('.jacket')) return false;
+                if(document.documentElement.dataset.banner==='compact') q('#toggleBanner').click();
+                return q('nav [data-page=all]').classList.contains('active');", "sample library");
+
+            await CheckAppearance(core, "winter-night");
+            Size originalSize = ClientSize;
+            double ratio = Double.Parse(await core.ExecuteScriptAsync("devicePixelRatio"),
+                System.Globalization.CultureInfo.InvariantCulture);
+            foreach (var size in new[] {new Size(1366,768), new Size(1228,634), new Size(980,509)})
+            {
+                ClientSize = new Size((int)(size.Width * ratio), (int)(size.Height * ratio));
+                await Task.Delay(300);
+                string result = await core.ExecuteScriptAsync(@"(()=>{
+                    const selector = s=>document.querySelector(s), box = e=>e.getBoundingClientRect();
+                    const top = box(selector('.jacket')).top;
+                    const first = [...document.querySelectorAll('#books .book')].filter(b=>box(b).top<top+2);
+                    const bottom = Math.ceil(Math.max(...first.map(b=>box(b.querySelector('.sides')).bottom)));
+                    if (!first.length || bottom>innerHeight || document.body.scrollWidth>innerWidth ||
+                        first.some(b=>!b.querySelector('.author') || !b.querySelector('.name')) ||
+                        getComputedStyle(selector('.jacket')).backdropFilter!=='none') return false;
+                    return [innerWidth+'x'+innerHeight, 'dpr='+devicePixelRatio, 'columns='+first.length,
+                        'firstTop='+Math.floor(top), 'statusBottom='+bottom, 'gap='+(innerHeight-bottom)].join(' ');
+                })()");
+                if (!result.StartsWith("\"")) throw new Exception("Shelf layout failed at " + size + ": " + result);
+                File.AppendAllText(Path.Combine(Program.Data,"layout.txt"),result + Environment.NewLine);
+                using (var capture=File.Create(Path.Combine(Program.Data,"shelf-"+size.Width+".png")))
+                    await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,capture);
+            }
+            ClientSize = originalSize;
+            await Task.Delay(400);
+            await MeasureScroll(core);
+            if (store.Read()!=original) throw new Exception("Layout test changed the sample library");
+        }
+
+        // Record animation frame intervals during two round trips through the
+        // rendered library. The results are diagnostic, not a hardware speed gate.
+        private async Task MeasureScroll(CoreWebView2 core)
+        {
+            await AssertScript(core,@"const grid=document.querySelector('#books');
+                window.shelfScroll=null;
+                const max=document.documentElement.scrollHeight-innerHeight;
+                const frames=[];let previous=0, step=-12;
+                const frame=now=>{
+                    if(step>=0)frames.push(now-previous);
+                    if(step>=179){
+                        const sorted=[...frames].sort((a,b)=>a-b);
+                        window.shelfScroll=['books='+grid.children.length,'viewport='+innerWidth+'x'+innerHeight,
+                          'dpr='+devicePixelRatio,'range='+max,'frames='+frames.length,
+                          'medianMs='+sorted[90].toFixed(1),'p95Ms='+sorted[170].toFixed(1),
+                          'maxMs='+sorted[179].toFixed(1),'over50Ms='+frames.filter(n=>n>50).length].join(' ');
+                        window.scrollTo(0,0);
+                        return;
+                    }
+                    window.scrollTo(0,max*(1-Math.abs(((step+12)%90)-45)/45));
+                    previous=now;step++;requestAnimationFrame(frame);
+                };
+                requestAnimationFrame(frame);return max>2000;","prepare scroll probe");
+            var until=DateTime.UtcNow.AddSeconds(17);
+            while(DateTime.UtcNow<until)
+            {
+                string value=await core.ExecuteScriptAsync("window.shelfScroll");
+                if(value!="null")
+                {
+                    File.WriteAllText(Path.Combine(Program.Data,"scroll.txt"), value);
+                    return;
+                }
+                await Task.Delay(125);
+            }
+            throw new TimeoutException("WebView2 did not produce scroll frames.");
+        }
+
         private async Task Exercise(CoreWebView2 core)
         {
             bool existed=File.Exists(Path.Combine(Program.Data,"library.json"));
             await AssertScript(core,"return document.querySelectorAll('article.book').length>0 && document.getElementById('sky').naturalWidth>0;","library");
             await AssertScript(core,"return document.body.scrollWidth<=innerWidth+1 && document.getElementById('welcome').hidden==="+(existed?"true":"false")+";","desktop startup");
+            if (Environment.GetEnvironmentVariable("YEJIAN_TEST_SHELF") == "1")
+            {
+                await CheckShelf(core);
+                Close();
+                return;
+            }
             using(var capture=File.Create(Path.Combine(Program.Data,existed?"return.png":"welcome.png")))
                 await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,capture);
+            var originalLibrary=store.Read();
+            if (!existed)
+            {
+                await AssertScript(core,@"document.querySelector('#toggleBanner').click();
+                    return document.documentElement.dataset.banner==='compact';","compact mode");
+                foreach (string scene in new[] {"original","spring-morning","spring-day","spring-night",
+                    "summer-morning","summer-day","summer-night","autumn-morning","autumn-day","autumn-night",
+                    "winter-morning","winter-day","winter-night"})
+                    await CheckAppearance(core,scene);
+            }
+            else
+            {
+                await AssertScript(core,@"const q = s=>document.querySelector(s);
+                    if(document.documentElement.dataset.banner!=='compact' || document.documentElement.dataset.scene!=='winter-night') return false;
+                    q('#settings').click();
+                    if(!q('#compactSetting').checked || !q('#download') || !q('#restore') || !q('[data-leaf=snapshots]')) return false;
+                    q('#compactSetting').click();q('#close').click();
+                    return document.documentElement.dataset.banner==='full' && q('.jacketBadge').textContent==='37%';","reopen preferences");
+                await CheckAppearance(core,"winter-day");
+                await CheckAppearance(core,"winter-night");
+                await AssertScript(core,"document.querySelector('#toggleBanner').click();return true;","restore compact mode");
+            }
+            if (store.Read()!=originalLibrary) throw new Exception("Appearance modified the library");
             int originalWidth=Width;
             Width=MinimumSize.Width;
             await Task.Delay(250);

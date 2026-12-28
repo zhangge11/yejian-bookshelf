@@ -327,13 +327,13 @@
         '%"></span>'
       );
     if (n) return '<span class="cover" style="background-image:url(' + n + ')"></span>';
-    const tone = ['#406854', '#ab5037', '#446484', '#786286', '#94672b', '#305862'][
+    const tone = ['forest', 'clay', 'denim', 'lilac', 'honey', 'teal'][
       [...b.title].reduce((n, c) => n + c.codePointAt(0), 0) % 6
     ];
     return (
-      '<span class="cover typographic" style="background-color:' +
+      '<span class="cover typographic" style="background-color:var(--cover-' +
       tone +
-      '"><strong>' +
+      ')"><strong>' +
       esc([...b.title].slice(0, 16).join('')) +
       '</strong><small>' +
       esc([...b.author].slice(0, 9).join('')) +
@@ -457,14 +457,12 @@
         : view === 'list'
           ? '<button class="reason"' + open + '>' + esc(b.notes || b.reason) + '</button>'
           : '';
+    const art =
+      '<button class="art"' + open + ' aria-label="查看《' + t + '》">' + cover(b) + '</button>';
     return (
-      '<article class="book"><button class="art"' +
-      open +
-      ' aria-label="查看《' +
-      t +
-      '》">' +
-      cover(b) +
-      '</button><div class="meta"><div class="booktop"><button class="name ellipsis" title="' +
+      '<article class="book">' +
+      (rec || plan ? art : reader.jacket(b, art, view === 'grid')) +
+      '<div class="meta"><div class="booktop"><button class="name ellipsis" title="' +
       t +
       '"' +
       open +
@@ -478,7 +476,7 @@
       esc(b.author || '作者未填') +
       '</p>' +
       content +
-      reader.card(b) +
+      reader.card(b, view) +
       recordSummary(b) +
       '</div><div class="sides">' +
       (rec
@@ -522,30 +520,13 @@
           [set.filter((b) => b.shelf).length, '已加入'],
         ]
       : [[set.length, plan ? '本计划' : '本藏书'], ...byState];
-    $('.stats').innerHTML = counts
-      .map(([n, s]) => '<span><b>' + n + '</b>' + s + '</span>')
-      .join('');
     $('#starter').innerHTML = plan
       ? '<section class="starter"><div><h3>慢读计划 · 四本书</h3><p>时间简史 · 悉达多 · 纳瓦尔宝典 · 金钱心理学</p></div>' +
         btn('template', '', '查看安排') +
         '</section>'
       : '';
     const labels = rec ? ['全部', '未加入', '已加入'] : ['全部', ...states];
-    $('.tabs').innerHTML = labels
-      .map(
-        (s, i) =>
-          '<button data-filter="' +
-          (i - 1) +
-          '" aria-pressed="' +
-          (i - 1 === filter) +
-          '" class="' +
-          (i - 1 === filter ? 'active' : '') +
-          '">' +
-          s +
-          '</button>',
-      )
-      .join('');
-    $('.tabs').setAttribute('aria-label', rec ? '加入状态筛选' : '阅读状态筛选');
+    reader.controls(counts, labels, filter);
     sort.parentElement.hidden = plan;
     const list = filterBooks(reader.select(set), {
       page,
@@ -582,6 +563,7 @@
   }
   function go(p) {
     page = p;
+    window.scrollTo(0, 0);
     reader.reset(p);
     filter = -1;
     query.value = '';
@@ -600,12 +582,6 @@
         render();
       }),
   );
-  $('.tabs').onclick = (e) => {
-    if (e.target.dataset.filter) {
-      filter = +e.target.dataset.filter;
-      render();
-    }
-  };
   query.oninput = render;
   categoryFilter.onchange = sort.onchange = render;
   $('#add').onclick = () =>
@@ -1388,9 +1364,11 @@
     };
   }
 
-  $('#manage').onclick = () => {
+  $('#manage').onclick = () => manageLibrary(false);
+  $('#settings').onclick = () => manageLibrary(true);
+  function manageLibrary(settings) {
     modal(
-      '书单管理',
+      settings ? '设置与数据备份' : '书单管理',
       '<div class="manage"><p>书架 ' +
         books.filter((b) => b.shelf).length +
         ' 本 · 推荐 ' +
@@ -1399,7 +1377,7 @@
         books.filter((b) => b.plan).length +
         ' 项</p><button class="plain" id="download"></button><button class="plain" id="restore"></button><button class="plain" id="refresh"></button></div>',
     );
-    reader.manage();
+    reader.manage(settings);
     $('#download').onclick = () =>
       reader.download(
         new Blob([JSON.stringify(packData(), null, 2)], { type: 'application/json' }),
@@ -1410,7 +1388,7 @@
       const next = restorePicks(books, uid);
       if (saveSet(next, '已补回内置推荐', true)) go('rec');
     };
-  };
+  }
   $('#backup').onchange = async (e) => {
     const file = e.target.files[0];
     if (!file) return;
@@ -1423,6 +1401,11 @@
     }
   };
   const reader = createReadingUI({
+    selectState(value) {
+      if (filter === value) return;
+      filter = value;
+      render();
+    },
     $,
     all: $$,
     dialog,

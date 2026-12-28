@@ -13,7 +13,10 @@ test('offline build contains the source scripts, images and license', () => {
   assert.match(html, /MIT License/);
   assert.doesNotMatch(html, /<script\s+src=|<link\s+rel="stylesheet"|@import/);
   const scripts = Array.from(html.matchAll(/<script>([\s\S]*?)<\/script>/g), (match) => match[1]);
-  assert.equal(scripts.length, 11);
+  const manifest = readFileSync(join(root, 'index.html'), 'utf8');
+  assert.equal(scripts.length, manifest.match(/<script src=/g).length);
+  assert.match(html, /--glass-filter:/);
+  assert.match(html, /id="toggleBanner"/);
   new Script(scripts.join('\n'));
   const assets = ['landscape', 'covers-1', 'covers-2'];
   for (const season of ['spring', 'summer', 'autumn', 'winter']) {

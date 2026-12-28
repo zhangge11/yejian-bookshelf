@@ -53,6 +53,12 @@ function createLandscape() {
       return { fixed: '', edges: true };
     }
   }
+  // Only opaque theme colors cross the boundary to the native frame.
+  function captionMessage(period, caption, ink) {
+    const color = /^#[0-9a-f]{6}$/i;
+    if (!color.test(caption) || !color.test(ink)) return null;
+    return ['yejian-theme', period === 'night' ? 'dark' : 'light', caption, ink].join('|');
+  }
   function mount({ $, $$, dialog, modal, toast }) {
     const load = (key) => localStorage.getItem(key);
     let pref = readPreference(load);
@@ -91,11 +97,23 @@ function createLandscape() {
         const sprig = new URL(pictures[season], document.baseURI).href;
         $('#foliage').style.setProperty('--sprig', 'url("' + sprig + '")');
         sky.src = pictures[current];
+        $('.horizon img').src = pictures[current];
         showing = current;
         button.innerHTML = mark(period) + labels.get(current) + mark('down', 13);
-        $('meta[name=theme-color]').content = getComputedStyle(root)
-          .getPropertyValue('--paper')
-          .trim();
+        const theme = getComputedStyle(root);
+        const caption = theme.getPropertyValue('--caption-color').trim();
+        const message = captionMessage(
+          period,
+          caption,
+          theme.getPropertyValue('--caption-text').trim(),
+        );
+        $('meta[name=theme-color]').content = caption;
+        if (message && window.yejianDesktop && window.chrome?.webview) {
+          // Older hosts must not interfere with artwork or the next clock tick.
+          try {
+            window.chrome.webview.postMessage(message);
+          } catch {}
+        }
       }
       const description =
         '切换风景，' + labels.get(current) + (pref.fixed ? '，已固定' : '，跟随时间');
@@ -171,7 +189,7 @@ function createLandscape() {
     });
     sync();
   }
-  return { mount, sceneAt, nextChange, readPreference };
+  return { mount, sceneAt, nextChange, readPreference, captionMessage };
 }
 
 if (typeof module !== 'undefined') module.exports = createLandscape;

@@ -3,15 +3,17 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#fcfbf7" />
+    <meta name="theme-color" />
     <title>页间 · 我的书架</title>
     <meta
       name="description"
       content="页间是一款离线可用的个人书架。整理书单、收藏推荐、记录笔记，安排阅读计划。"
     />
+    <link rel="stylesheet" href="assets/tokens.css" />
     <link rel="stylesheet" href="assets/style.css" />
     <link rel="stylesheet" href="assets/landscape.css" />
     <link rel="stylesheet" href="assets/reading.css" />
+    <link rel="stylesheet" href="assets/bookshelf.css" />
   </head>
   <body>
     <div id="paper" aria-hidden="true">
@@ -55,20 +57,44 @@
     <header>
       <div class="wrap">
         <button class="brand" data-page="all" aria-label="页间首页">
-          <svg width="40" height="40" viewBox="0 0 44 44" fill="#265b47">
+          <svg width="40" height="40" viewBox="0 0 44 44" fill="currentColor">
             <path d="M2 11q11 0 18 8v19Q14 32 2 32zM42 11q-10 0-18 8v19q8-6 18-6z" />
-            <path d="M21 16C20 8 16 5 7 4c1 5 6 10 14 12Z" fill="#89a070" />
-            <path d="M23 16C24 7 30 3 37 2c-1 8-7 12-14 14Z" fill="#d39840" />
-            <path d="M32 15v12l3-2 3 2V13" fill="#f5d98d" /></svg
+            <path d="M21 16C20 8 16 5 7 4c1 5 6 10 14 12Z" fill="var(--logo-sprout)" />
+            <path d="M23 16C24 7 30 3 37 2c-1 8-7 12-14 14Z" fill="var(--logo-leaf)" />
+            <path d="M32 15v12l3-2 3 2V13" fill="var(--logo-ribbon)" /></svg
           >页间
         </button>
-        <nav>
+        <nav aria-label="主要栏目">
           <button data-page="all" data-icon="library">我的书架</button
           ><button data-page="rec" data-icon="star">好书推荐</button
           ><button data-page="plan" data-icon="calendar">阅读计划</button>
           <button data-page="trail" data-icon="trail">阅读足迹</button>
         </nav>
         <div class="actions">
+          <button
+            type="button"
+            id="settings"
+            title="设置与数据备份"
+            aria-label="设置与数据备份"
+            aria-haspopup="dialog"
+          >
+            <svg
+              width="19"
+              height="19"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+              fill="none"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="1.7"
+              aria-hidden="true"
+            >
+              <path
+                d="m9.7 3 .5-1h3.6l.5 1 .6 1.8 1.9 1.1 2.2-.5 1 .4 1.8 3.1-.5 1.1-1.5 1.5v2l1.5 1.5.3 1-1.8 3.1-1 .4-2.1-.5-1.9 1.1-.7 1.8H9.9l-.7-1.8L7.3 19l-2.1.5-1-.4L2.4 16l.3-1 1.5-1.5v-2L2.7 10l-.5-1.1L4 5.8l1-.4 2.2.5 1.9-1.1Z"
+              />
+              <circle cx="12" cy="12.2" r="3.6" />
+            </svg>
+          </button>
           <button id="manage" title="书单管理" aria-label="书单管理" data-icon="data">
             <span class="manageLabel">书单管理</span></button
           ><button class="primary" id="add" data-icon="plus">添加书籍</button>
@@ -77,23 +103,50 @@
     </header>
     <main class="wrap">
       <section class="hero">
+        <div class="horizon" aria-hidden="true"><img alt="" /></div>
         <img id="sky" alt="" fetchpriority="high" />
-        <button
-          id="changeScene"
-          type="button"
-          aria-haspopup="dialog"
-          aria-label="切换风景"
-        ></button>
-        <h1>
-          <span id="heading">我的书架</span
-          ><svg width="46" height="38" viewBox="0 0 48 40" fill="#bd8b44">
-            <path d="M2 35Q23 30 36 10" stroke="#bd8b44" stroke-width="1.6" fill="none" />
-            <path
-              d="M11 32Q5 21 11 15Q17 23 11 32M20 27Q15 16 22 10Q27 19 20 27M29 19Q26 10 31 5Q35 11 29 19M34 13Q36 4 46 3Q45 11 34 13M28 21Q36 14 44 18Q40 24 28 21M18 28Q28 23 36 29Q27 33 18 28M8 34Q16 30 24 36Q16 40 8 34"
-            />
-          </svg>
-        </h1>
-        <div class="stats"></div>
+        <div class="heroTitle">
+          <h1>
+            <span id="heading">我的书架</span
+            ><svg width="46" height="38" viewBox="0 0 48 40" fill="var(--emblem)">
+              <path d="M2 35Q23 30 36 10" stroke="var(--emblem)" stroke-width="1.6" fill="none" />
+              <path
+                d="M11 32Q5 21 11 15Q17 23 11 32M20 27Q15 16 22 10Q27 19 20 27M29 19Q26 10 31 5Q35 11 29 19M34 13Q36 4 46 3Q45 11 34 13M28 21Q36 14 44 18Q40 24 28 21M18 28Q28 23 36 29Q27 33 18 28M8 34Q16 30 24 36Q16 40 8 34"
+              />
+            </svg>
+          </h1>
+          <div class="sceneTools">
+            <button
+              id="changeScene"
+              type="button"
+              aria-haspopup="dialog"
+              aria-label="切换风景"
+            ></button>
+            <button
+              id="toggleBanner"
+              type="button"
+              aria-label="精简横幅"
+              aria-controls="sky"
+              aria-expanded="true"
+              title="精简横幅"
+            >
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 20 20"
+                stroke="currentColor"
+                fill="none"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="1.8"
+                aria-hidden="true"
+              >
+                <path d="m5 12 5-5 5 5" />
+              </svg>
+            </button>
+          </div>
+        </div>
+        <div class="stats" role="group" aria-label="书目统计"></div>
       </section>
       <div id="welcome" hidden>
         <div>
@@ -107,15 +160,17 @@
       </div>
       <div id="starter"></div>
       <div id="extraShelf" hidden></div>
-      <section class="bar">
-        <div class="tabs" aria-label="阅读状态筛选"></div>
+      <section class="bar" aria-label="浏览与筛选">
+        <div class="tabs" role="group" aria-label="阅读状态筛选"></div>
         <div class="tools">
           <label class="sort cats"><select id="cat" aria-label="按分类筛选"></select></label
           ><label class="search" data-icon="search"
             ><input
               type="search"
               id="query"
-              placeholder="搜书名、标签、笔记或金句"
+              placeholder="搜索书名、作者  ·  Ctrl+K"
+              aria-keyshortcuts="Control+k /"
+              autocomplete="off"
               aria-label="搜索书名、作者、推荐人、标签、理由、笔记、书评或金句"
           /></label>
           <label class="sort"
@@ -145,8 +200,8 @@
             ></button>
           </div>
         </div>
+        <div id="readingTools"></div>
       </section>
-      <div id="readingTools"></div>
       <div id="books"></div>
       <div id="footprints" hidden></div>
       <button id="timerPill" aria-label="打开阅读计时" hidden></button>
@@ -164,6 +219,7 @@
     <script src="src/sessions.js"></script>
     <script src="src/trail.js"></script>
     <script src="src/organizer.js"></script>
+    <script src="src/bookshelf.js"></script>
     <script src="src/reader-ui.js"></script>
     <script src="src/library.js"></script>
     <script src="src/landscape.js"></script>

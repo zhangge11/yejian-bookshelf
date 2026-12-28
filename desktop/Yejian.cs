@@ -15,8 +15,8 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyTitle("页间")]
 [assembly: AssemblyDescription("个人书架与阅读手记")]
 [assembly: AssemblyProduct("页间 · Yejian")]
-[assembly: AssemblyVersion("2.0.0.0")]
-[assembly: AssemblyFileVersion("2.0.0.0")]
+[assembly: AssemblyVersion("2.1.0.0")]
+[assembly: AssemblyFileVersion("2.1.0.0")]
 [assembly: ComVisible(false)]
 
 namespace Yejian
@@ -108,13 +108,14 @@ namespace Yejian
             Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             StartPosition = FormStartPosition.CenterScreen;
             Load += (s,e) => FitWindow(true);
-            BackColor = Color.FromArgb(247,249,246);
+            HandleCreated += (s,e) => ApplyFrame();
+            BackColor = SystemColors.Window;
 #if TEST
             ShowInTaskbar = false;
             Opacity = 0;
 #endif
             var status = new Label { Text = "正在打开页间…", Font = new Font("Microsoft YaHei UI",13F),
-                ForeColor = Color.FromArgb(38,91,71), TextAlign = ContentAlignment.MiddleCenter, Dock = DockStyle.Fill };
+                ForeColor = SystemColors.WindowText, TextAlign = ContentAlignment.MiddleCenter, Dock = DockStyle.Fill };
             view = new WebView2 { Dock=DockStyle.Fill, DefaultBackgroundColor=BackColor, AllowExternalDrop=false };
             Controls.Add(status);
             Controls.Add(view);
@@ -135,6 +136,8 @@ namespace Yejian
                     core.Settings.AreBrowserAcceleratorKeysEnabled = false;
                     core.Settings.IsBuiltInErrorPageEnabled = false;
                     core.Settings.AreHostObjectsAllowed = true;
+                    core.Settings.IsWebMessageEnabled = true;
+                    core.WebMessageReceived += ThemeMessage;
                     core.NavigationStarting += (src,a) => { if(a.Uri != Origin) a.Cancel=true; };
                     core.NewWindowRequested += (src,a) => a.Handled=true;
                     core.PermissionRequested += (src,a) => a.State=CoreWebView2PermissionState.Deny;
@@ -199,6 +202,8 @@ namespace Yejian
                 Activate();
             }
             base.WndProc(ref msg);
+            if (msg.Msg == WM_THEMECHANGED || msg.Msg == WM_DWMCOMPOSITIONCHANGED ||
+                msg.Msg == WM_SETTINGCHANGE || msg.Msg == 0x02E0) ApplyFrame();
             if(msg.Msg==0x02E0 && IsHandleCreated && !IsDisposed)FitWindow(false); // WM_DPICHANGED
         }
 

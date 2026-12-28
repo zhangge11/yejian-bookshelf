@@ -31,7 +31,9 @@ $null=New-Item -ItemType Directory -Path $runtime -Force
 $icon=Join-Path $Cache 'Yejian.ico'
 & (Join-Path $PSScriptRoot 'MakeIcon.ps1') -Target $icon
 $defines=@()
-$files=@((Join-Path $PSScriptRoot 'Yejian.cs'),(Join-Path $PSScriptRoot 'LibraryStore.cs'))
+$files=@((Join-Path $PSScriptRoot 'Yejian.cs'),
+         (Join-Path $PSScriptRoot 'WindowTheme.cs'),
+         (Join-Path $PSScriptRoot 'LibraryStore.cs'))
 if ($Page) {
     $defines+='PERSONAL'
     $Page=(Resolve-Path -LiteralPath $Page).Path

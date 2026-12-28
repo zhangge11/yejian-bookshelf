@@ -38,7 +38,9 @@
 - 每本书都能收藏，添加标签和个人星级。推荐书目的星级表示阅读难度，个人评分单独保存。用「更多筛选」缩小范围，或者点「抽本书」挑一本读。
 - 在「书单管理 → 批量添加」里粘贴多行书名。用竖线分隔书名、作者和分类，也可以从表格粘贴三列。先预览再确认。
 - 彻底移出书单的书可以在「回收站」恢复。若同一本仍在推荐里，直接从推荐重新加入即可。
-- 按 `/` 聚焦搜索。编辑书评时按 `Ctrl + Enter` 保存。桌面版还支持 `Ctrl + 1` 至 `Ctrl + 4` 切换栏目、`Ctrl + N` 添加和 `Ctrl + S` 保存当前编辑。
+- 点击书架横幅上的统计数字可筛选书籍。风景旁的箭头可精简横幅。悬停在封面上可直接记进度、计时、查看详情。有多本在读时可以在「继续阅读」右侧切换。
+- 右上角齿轮可设置外观和管理备份。横幅和风景偏好保存在当前设备，桌面版的原生标题栏会在系统支持时随风景变色。
+- 按 `Ctrl + K` 或 `/` 聚焦搜索，按 `Esc` 清空并退出。编辑书评时按 `Ctrl + Enter` 保存。桌面版还支持 `Ctrl + 1` 至 `Ctrl + 4` 切换栏目、`Ctrl + N` 添加和 `Ctrl + S` 保存当前编辑。
 
 ## 四季风景
 
@@ -92,7 +94,7 @@ node scripts/build.mjs
 Get-Content '.\dist\windows-tests\TestData\verified.txt'
 ```
 
-正式版位于 `dist\windows-x64`。上面的测试程序单独存放在 `dist\windows-tests`，连续运行两次分别验证保存和重启后的读取。它只使用自己的 `TestData` 文件夹。测试还覆盖图片和备份导出、自动备份数量限制、恢复及撤销。
+正式版位于 `dist\windows-x64`。上面的测试程序单独存放在 `dist\windows-tests`，连续运行两次分别验证保存和重启后的读取。它只使用自己的 `TestData` 文件夹。测试还覆盖 13 种风景和标题栏联动、横幅偏好、图片和备份导出、自动备份数量限制、恢复及撤销。系统不支持自定义标题栏配色时，窗口保留原生配色。
 
 | 文件 | 用途 |
 | --- | --- |
@@ -102,6 +104,8 @@ Get-Content '.\dist\windows-tests\TestData\verified.txt'
 | [src/reading.js](src/reading.js) · [src/files.js](src/files.js) | 阅读进度、计划估算、统计、备份检查和导出格式 |
 | [src/reader-ui.js](src/reader-ui.js) · [src/sessions.js](src/sessions.js) · [src/organizer.js](src/organizer.js) | 书架、计时、重读、整理和恢复 |
 | [src/trail.js](src/trail.js) · [src/posters.js](src/posters.js) | 阅读日历、年度回顾、摘录本和图片 |
+| [src/bookshelf.js](src/bookshelf.js) | 书架筛选、横幅偏好、在读切换与封面操作 |
+| [assets/tokens.css](assets/tokens.css) | 季节配色、材质、字体、圆角与动效 |
 | [desktop/](desktop/) | Windows 窗口、文件存储、图标、构建和启动测试 |
 | [src/landscape.js](src/landscape.js) | 季节和时段计算、风景选择与外观偏好 |
 | [assets/](assets/) | 响应式样式、四季插画、页边装饰和书封 |

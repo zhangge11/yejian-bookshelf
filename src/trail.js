@@ -522,7 +522,7 @@ function createTrail(api) {
             switcher(kinds, kind, 'data-kind', '内容类型') +
             '<label class="search">' +
             mark('search') +
-            '<input id="entrySearch" type="search" placeholder="搜原文、书名、标签或出处" aria-label="搜索摘录本" value="' +
+            '<input id="entrySearch" type="search" placeholder="搜索摘录、书名或出处  ·  Ctrl+K" aria-keyshortcuts="Control+k /" aria-label="搜索摘录本" value="' +
             esc(text) +
             '"></label></div><div id="extracts"></div>');
     if (journal) {

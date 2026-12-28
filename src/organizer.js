@@ -274,7 +274,7 @@ function createOrganizer(api) {
         }
       };
   };
-  function enhance() {
+  function enhance(settings) {
     const panel = $('.manage');
     const disabled = locked();
     const group = (label, content) =>
@@ -289,7 +289,21 @@ function createOrganizer(api) {
       refresh = $('#refresh');
     const first = panel.querySelector('p');
     panel.innerHTML = '';
-    panel.append(first);
+    if (!settings) panel.append(first);
+    if (settings) {
+      panel.insertAdjacentHTML(
+        'beforeend',
+        '<div class="manageGroup preferences"><h3>外观</h3><div class="preferenceRows">' +
+          '<button type="button" id="pickSetting">四季风景<span>' +
+          esc($('#changeScene').textContent) +
+          mark('right', 16) +
+          '</span></button>' +
+          '<label for="compactSetting">精简横幅<input type="checkbox" role="switch" id="compactSetting"' +
+          (document.documentElement.dataset.banner === 'compact' ? ' checked' : '') +
+          '></label></div></div>',
+      );
+      $('#pickSetting').onclick = () => $('#changeScene').click();
+    }
     panel.insertAdjacentHTML(
       'beforeend',
       '<p class="smallHint">' +
@@ -300,10 +314,13 @@ function createOrganizer(api) {
         (disabled
           ? '<p class="softNote">无法读取当前书单。请检查存储权限或使用本机自动备份。</p>'
           : '') +
-        group(
-          '书单整理',
-          item('batch', 'plus', '批量添加') + item('bin', 'trash', '回收站 · ' + meta().bin.length),
-        ) +
+        (settings
+          ? ''
+          : group(
+              '书单整理',
+              item('batch', 'plus', '批量添加') +
+                item('bin', 'trash', '回收站 · ' + meta().bin.length),
+            )) +
         group(
           '数据备份',
           desktop
@@ -311,29 +328,36 @@ function createOrganizer(api) {
             : '',
         ) +
         '<p class="smallHint">完整备份包含阅读记录、封面、年度目标和回收站。支持从旧版备份恢复。</p>' +
-        group(
-          '导出到其他应用',
-          item('csv', 'grid', '书目表格 CSV') +
-            item('notebook', 's1', '阅读手记 MD') +
-            item('calendar', 'calendar', '日历文件 ICS'),
-        ) +
-        '<p class="smallHint">表格含所有书目，手记含书评和摘录，日历含所有阅读计划。用完整备份可迁移已保存的内容。</p>' +
-        '<details class="manageHelp"><summary>快捷键与草稿</summary><p>/ 聚焦搜索，Ctrl + Enter 保存当前表单。' +
+        (settings
+          ? ''
+          : group(
+              '导出到其他应用',
+              item('csv', 'grid', '书目表格 CSV') +
+                item('notebook', 's1', '阅读手记 MD') +
+                item('calendar', 'calendar', '日历文件 ICS'),
+            ) +
+            '<p class="smallHint">表格含所有书目，手记含书评和摘录，日历含所有阅读计划。用完整备份可迁移已保存的内容。</p>') +
+        '<details class="manageHelp"><summary>快捷键与草稿</summary><p>Ctrl + K 或 / 聚焦搜索，Esc 清空搜索并退出，Ctrl + Enter 保存当前表单。' +
         (desktop ? 'Ctrl + 1 至 4 切换栏目，Ctrl + N 添加，Ctrl + S 保存。' : '') +
         '</p><p>书评和金句的草稿仅暂存本机，保留最近 30 天内的 24 份，未保存草稿不随备份导出。</p></details>',
     );
-    const [tidy, backups] = all('.manageGrid');
-    tidy.append(refresh);
+    const groups = all('.manageGrid');
+    const backups = settings ? groups[0] : groups[1];
+    if (settings) {
+      refresh.hidden = true;
+      panel.append(refresh);
+    } else {
+      groups[0].append(refresh);
+    }
     backups.prepend(downloadAll, restore);
     downloadAll.innerHTML = mark('export', 18) + '完整备份 JSON';
     restore.innerHTML = mark('import', 18) + '从备份恢复';
     refresh.innerHTML = mark('star', 18) + '补回内置推荐';
     if (disabled)
       for (const el of panel.querySelectorAll('button'))
-        el.disabled = !(
-          desktop &&
-          (el === restore || ['folder', 'snapshots'].includes(el.dataset.leaf))
-        );
+        el.disabled =
+          el.id !== 'pickSetting' &&
+          !(desktop && (el === restore || ['folder', 'snapshots'].includes(el.dataset.leaf)));
   }
   return { enhance };
 }

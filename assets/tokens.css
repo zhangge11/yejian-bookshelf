@@ -1,0 +1,249 @@
+/* The hero and the page margins share a season, independent of the current shelf tab. */
+:root {
+  --ink: #202d29;
+  --paper: #fbf8ef;
+  --mist: #abc7b2;
+  --sun: #f4d293;
+  --emblem: #b6823a;
+  --surface: #fffef9;
+  --cloud: #f5f4ea;
+  --green: #265b47;
+  --hero-ink: #293f34;
+  --hero-paper: #f9eed9;
+  --on-green: #fff;
+}
+:root[data-season='spring'] {
+  --paper: #fbf6f1;
+  --mist: #adc7b7;
+  --sun: #efafba;
+  --emblem: #b96573;
+  --hero-paper: #fff0e5;
+}
+:root[data-season='summer'] {
+  --paper: #f5f8f1;
+  --mist: #99ced0;
+  --sun: #d5df8f;
+  --emblem: #869c45;
+  --hero-paper: #f4f6dd;
+}
+:root[data-season='autumn'] {
+  --paper: #fbf6ed;
+  --mist: #c6b387;
+  --sun: #f1af67;
+  --emblem: #ad572f;
+  --hero-paper: #fceed5;
+}
+:root[data-season='winter'] {
+  --paper: #f2f6f8;
+  --mist: #88b0cb;
+  --sun: #bdd5da;
+  --emblem: #718fac;
+  --hero-paper: #e8f2f8;
+}
+:root[data-period='morning'] {
+  --hero-paper: #fdf1df;
+  --sun: #f5b98c;
+}
+:root[data-scene='original'] {
+  --hero-paper: #fcf0d5;
+  --paper: #fbf8ef;
+  --emblem: #bd8b44;
+  --mist: #a3b59d;
+  --sun: #f1cb82;
+}
+:root[data-period='night'] {
+  color-scheme: dark;
+  --paper: #152532;
+  --mist: #427393;
+  --sun: #375767;
+  --ink: #f1f0e6;
+  --emblem: #f9d286;
+  --surface: #203442;
+  --cloud: #2b4251;
+  --green: #a5dcc7;
+  --on-green: #112e2a;
+  --hero-ink: #fff4d9;
+  --hero-paper: #152f4b;
+}
+:root[data-scene='spring-night'] {
+  --hero-paper: #2c3156;
+  --paper: #22283b;
+  --mist: #6e6b96;
+  --sun: #895f74;
+  --surface: #2b344a;
+  --cloud: #364059;
+}
+:root[data-scene='summer-night'] {
+  --hero-paper: #123946;
+  --paper: #0f292e;
+  --mist: #386c65;
+  --sun: #255866;
+  --surface: #1b383e;
+  --cloud: #22444b;
+}
+:root[data-scene='autumn-night'] {
+  --hero-paper: #292e51;
+  --paper: #252739;
+  --mist: #66617b;
+  --sun: #805c50;
+  --surface: #323448;
+  --cloud: #3d4056;
+}
+
+/* Surfaces derive from the current scene. The caption bridge reads the same two
+   opaque sRGB tokens as the canvas and the title, including on clock changes. */
+:root {
+  --font-ui:
+    system-ui, 'Segoe UI Variable', 'PingFang SC', 'HarmonyOS Sans SC', 'Microsoft YaHei UI',
+    sans-serif;
+  --serif: 'Noto Serif SC', 'Songti SC', 'STSong', 'SimSun', serif;
+  --canvas: var(--paper);
+  --paper-grain: url("data:image/svg+xml,%3Csvg viewBox='0 0 160 160' width='160' height='160' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence baseFrequency='.72' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Cpath fill='%23fff' filter='url%28%23n%29' opacity='.95' d='M0 0h160v160H0z'/%3E%3C/svg%3E");
+  --caption-color: var(--canvas);
+  --caption-text: var(--ink);
+  --glass-filter: blur(20px) saturate(160%);
+  --frost: color-mix(in srgb, var(--surface) 65%, transparent);
+  --header-frost: color-mix(in srgb, var(--canvas) 81%, transparent);
+  --control: color-mix(in srgb, var(--surface) 84%, transparent);
+  --overlay: color-mix(in srgb, var(--surface) 91%, transparent);
+  --selected-control: #fff;
+  --gradient-light: #fff;
+  --shadow-ink: #233933;
+  --scrim: #0e1c23;
+  --line: rgb(0 0 0 / 9%);
+  --edge: rgb(0 0 0 / 7%);
+  --glint: rgb(255 255 255 / 78%);
+  --grey: color-mix(in srgb, var(--ink) 75%, transparent);
+  --faint: color-mix(in srgb, var(--ink) 69%, transparent);
+  --field-wash: color-mix(in srgb, var(--ink) 5.2%, transparent);
+  --hover-wash: color-mix(in srgb, var(--ink) 8%, transparent);
+  --selection: color-mix(in srgb, var(--green) 12%, transparent);
+  --leaf-wash: color-mix(in srgb, var(--green) 7%, var(--surface));
+  --leaf-soft: color-mix(in srgb, var(--green) 13%, var(--surface));
+  --leaf-line: color-mix(in srgb, var(--green) 15%, var(--surface));
+  --accent-hover: color-mix(in srgb, var(--green) 87%, var(--ink));
+  --focus-ring: 2px solid color-mix(in srgb, var(--green) 86%, transparent);
+  --rule: 1px solid var(--line);
+  --hairline: 1px solid var(--edge);
+  --shine: inset 0 1px var(--glint);
+  --panel-shadow: 0 5px 22px color-mix(in srgb, var(--shadow-ink) 5%, transparent);
+  --ambient: var(--shine), var(--panel-shadow);
+  --leaf-shadow: var(--panel-shadow);
+  --floating-shadow:
+    0 15px 52px color-mix(in srgb, var(--shadow-ink) 17%, transparent),
+    0 3px 12px color-mix(in srgb, var(--shadow-ink) 6%, transparent);
+  --thumb-shadow:
+    var(--shine), 0 1px 4px color-mix(in srgb, var(--shadow-ink) 13%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--shadow-ink) 5%, transparent);
+  --glass: var(--control);
+  --scroll-thumb: color-mix(in srgb, var(--ink) 21%, transparent);
+  --scroll-hover: color-mix(in srgb, var(--ink) 43%, transparent);
+  --modal-dim: color-mix(in srgb, var(--scrim) 26%, transparent);
+  --heart: #ad394a;
+  --on-toast: #fff;
+  --toast-paper: #213d32;
+  --toast-accent: #ffe2a1;
+  --warning: #a23929;
+  --cover-rule: 1px solid rgb(255 255 255 / 45%);
+  --mask-start: rgb(0 0 0 / 0);
+  --mask-solid: rgb(0 0 0);
+  --artwork-mask: linear-gradient(90deg, var(--mask-start), var(--mask-solid) 32%);
+  --landscape-fade: linear-gradient(90deg, var(--mask-start), var(--mask-solid) 55%);
+  --landscape-join: linear-gradient(90deg, var(--mask-start) 45%, var(--mask-solid) 49.9%);
+  --track-edge: rgb(255 255 255 / 24%);
+  --jacket-layer: color-mix(in srgb, var(--overlay) 94%, var(--surface));
+  --jacket-glow: linear-gradient(155deg, var(--glint), transparent 50%);
+  --calm-rule: inset 0 0 0 1px var(--edge);
+  --score: #8c5616;
+  --danger: #ab3026;
+  --danger-ink: #fff;
+  --success: #196046;
+  --reading-ink: #92520d;
+  --reading-base: #f2b04d;
+  --reading-bg: color-mix(in srgb, var(--reading-base) 21%, var(--surface));
+  --want-bg: color-mix(in srgb, var(--ink) 7%, var(--surface));
+  --done-bg: color-mix(in srgb, var(--green) 11%, var(--surface));
+  --scene-control: color-mix(in srgb, var(--gradient-light) 42%, transparent);
+  --scene-hover: color-mix(in srgb, var(--gradient-light) 68%, transparent);
+  --scene-divider: color-mix(in srgb, var(--hero-ink) 19%, transparent);
+  --logo-sprout: #89a070;
+  --logo-leaf: #d39840;
+  --logo-ribbon: #f5d98d;
+  --cover-base: #e9e5d8;
+  --cover-ink: #fffaf0;
+  --cover-forest: #38604c;
+  --cover-clay: #9a4431;
+  --cover-denim: #3c5978;
+  --cover-lilac: #71577e;
+  --cover-honey: #825d21;
+  --cover-teal: #2b525e;
+  --contact-ink: #182b31;
+  --book-shadow:
+    0 8px 14px -6px color-mix(in srgb, var(--contact-ink) 29%, transparent),
+    0 2px 4px -1px color-mix(in srgb, var(--contact-ink) 17%, transparent);
+  --book-lift:
+    0 15px 24px -8px color-mix(in srgb, var(--contact-ink) 35%, transparent),
+    0 3px 6px -1px color-mix(in srgb, var(--contact-ink) 18%, transparent);
+  --spine: linear-gradient(
+    90deg,
+    rgb(0 0 0 / 16%),
+    rgb(255 255 255 / 18%) 1.4%,
+    rgb(0 0 0 / 12%) 3.5%,
+    rgb(0 0 0 / 16%) 4.2%,
+    rgb(255 255 255 / 16%) 5.1%,
+    transparent 7%,
+    transparent 98%,
+    rgb(0 0 0 / 7%)
+  );
+  --spine-edge: inset 0 0 0 1px rgb(0 0 0 / 9%), inset 0 1px rgb(255 255 255 / 24%);
+  --jacket-tint: color-mix(in srgb, var(--scrim) 71%, transparent);
+  --jacket-ink: #fff;
+  --jacket-progress: #9df3d1;
+  --track: color-mix(in srgb, var(--green) 17%, var(--cloud));
+  --radius-panel: 18px;
+  --radius-control: 10px;
+  --radius-cover: 8px;
+  --pill: 9999px;
+  --spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --quick: 180ms var(--spring);
+  --glide: 250ms var(--spring);
+  --lift: 220ms var(--spring);
+}
+
+:root[data-period='night'] {
+  --frost: color-mix(in srgb, var(--surface) 72%, transparent);
+  --header-frost: color-mix(in srgb, var(--canvas) 82%, transparent);
+  --control: color-mix(in srgb, var(--cloud) 79%, transparent);
+  --overlay: color-mix(in srgb, var(--surface) 94%, transparent);
+  --selected-control: color-mix(in srgb, var(--cloud) 88%, var(--ink));
+  --line: rgb(255 255 255 / 13%);
+  --edge: rgb(255 255 255 / 9%);
+  --glint: rgb(255 255 255 / 10%);
+  --shadow-ink: #031222;
+  --contact-ink: #06131f;
+  --field-wash: color-mix(in srgb, var(--ink) 7%, transparent);
+  --hover-wash: color-mix(in srgb, var(--ink) 11%, transparent);
+  --heart: #ffa4ad;
+  --score: #ffd383;
+  --warning: #ffaca6;
+  --toast-paper: #294e49;
+  --danger: #9c3429;
+  --success: var(--green);
+  --reading-ink: #ffda99;
+  --reading-bg: color-mix(in srgb, var(--reading-base) 15%, var(--surface));
+  --scene-control: color-mix(in srgb, var(--hero-ink) 8%, transparent);
+  --scene-hover: color-mix(in srgb, var(--hero-ink) 16%, transparent);
+  --modal-dim: color-mix(in srgb, var(--shadow-ink) 49%, transparent);
+  --jacket-progress: var(--green);
+}
+
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  :root,
+  :root[data-period] {
+    --glass-filter: none;
+    --frost: var(--surface);
+    --control: var(--cloud);
+    --header-frost: var(--canvas);
+    --overlay: var(--surface);
+  }
+}

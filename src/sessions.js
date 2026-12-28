@@ -28,6 +28,7 @@ function createSessions(api) {
   const timerKey = 'yejian.timer.v1';
   let running = null;
   let pulse = 0;
+  let timerBook = null;
   const pill = $('#timerPill');
 
   function readTimer() {
@@ -55,6 +56,12 @@ function createSessions(api) {
     const b = running && find(running.book);
     clearInterval(pulse);
     pill.hidden = !running;
+    const active = running?.book || null;
+    if (timerBook !== active) {
+      const previous = timerBook;
+      timerBook = active;
+      pill.dispatchEvent(new CustomEvent('timerchange', { detail: { previous, active } }));
+    }
     pill.innerHTML = running
       ? mark('watch') +
         '<span class="ellipsis">' +

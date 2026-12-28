@@ -28,6 +28,8 @@ function createReadingUI(api) {
     lastDraw = null;
   const actions = Object.create(null);
   const paths = {
+    prevBook: 'm15 5-7 7 7 7',
+    nextBook: 'm9 5 7 7-7 7',
     heart: 'M12 21C9 18 2 14 2 8a5 5 0 0 1 10-1A5 5 0 0 1 22 8c0 6-7 10-10 13Z',
     watch: 'M20 14a8 8 0 1 1-16 0 8 8 0 0 1 16 0ZM9 2h6M12 6V2M19 8l2-2M12 14l3-4',
     history: 'M3 4v6h6M3 10a9 9 0 1 1 .8 6M12 7v5l3 2',
@@ -245,8 +247,20 @@ function createReadingUI(api) {
       return;
     }
     const editing = e.target.closest('input,textarea,select,[contenteditable=true]');
-    if ((!editing && key === '/' && !control) || (desktop && control && key === 'f')) {
-      const field = page() === 'trail' ? $('#entrySearch') : $('#query');
+    const field = page() === 'trail' ? $('#entrySearch') : $('#query');
+    if (key === 'escape' && e.target === field) {
+      e.preventDefault();
+      if (field.value) {
+        field.value = '';
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      field.blur();
+      return;
+    }
+    if (
+      (!editing && key === '/' && !control) ||
+      (control && (key === 'k' || (desktop && key === 'f')))
+    ) {
       if (field) {
         e.preventDefault();
         field.focus();
@@ -280,6 +294,7 @@ function createReadingUI(api) {
   const logger = createSessions(shared);
   const trail = createTrail({ ...shared, logBook: logger.choose });
   const organizer = createOrganizer(shared);
+  const shelfUI = Bookshelf.mount({ ...shared, logger });
   function active(b) {
     return b.favorite ? mark('heart', 16) : '';
   }
@@ -300,7 +315,7 @@ function createReadingUI(api) {
       .filter(Boolean)
       .join(' · ');
   }
-  function card(b) {
+  function card(b, view) {
     const plan = page() === 'plan';
     const info =
       b.tags?.length || b.rating || b.favorite
@@ -315,7 +330,7 @@ function createReadingUI(api) {
             'cardTraits' + (b.favorite ? ' liked' : ''),
           )
         : '';
-    if (page() === 'rec') return info;
+    if (page() === 'rec' || (page() === 'all' && view === 'grid')) return info;
     const p = R.progress(b);
     const pace = plan ? R.planPace(b, localDay()) : '';
     const resume = b.status === 1 || (plan && b.status !== 2);
@@ -605,41 +620,13 @@ function createReadingUI(api) {
           : 'new',
     );
   actions.reroll = (_, mode) => draw(mode);
-  function resume(list) {
-    const set = list.filter((b) => b.shelf && b.status === 1);
-    if (!set.length) return '';
-    const b = set.sort((a, b) => b.updated - a.updated)[0];
-    const p = R.progress(b);
-    const last = p.last?.note || R.planPace(b, localDay()) || b.author;
-    return (
-      '<section class="resume"><button class="resumeBook" data-leaf="detail" data-b="' +
-      b.id +
-      '">' +
-      cover(b) +
-      '<span><small>继续阅读' +
-      (p.label ? '　' + esc(progressText(p)) : '') +
-      '</small><strong>' +
-      esc(b.title) +
-      '</strong>' +
-      (last ? '<em class="ellipsis">' + esc(last.replace(/\s+/g, ' ')) + '</em>' : '') +
-      '</span></button><div class="row">' +
-      button('log', b, mark('edit', 16) + '记进度', 'plain') +
-      button(
-        'watch',
-        b,
-        mark('watch', 18) + (logger.getTimer()?.book === b.id ? '查看计时' : '计时'),
-        'primary',
-      ) +
-      '</div></section>'
-    );
-  }
   function decorate(set, list) {
     visible = list;
     const count = Object.values(filters).filter(Boolean).length;
     const plan = page() === 'plan',
       shelf = page() === 'all';
-    $('#extraShelf').innerHTML = shelf ? resume(list) : '';
-    $('#extraShelf').hidden = !$('#extraShelf').firstElementChild;
+    // Keep the resume strip and the controls in place while filtering the shelf.
+    shelfUI.resume(shelf ? set : []);
     const activeNames = [
       filters.favorite ? '收藏' : '',
       filters.tag ? '#' + filters.tag : '',
@@ -647,28 +634,40 @@ function createReadingUI(api) {
       filters.review ? '有书评' : '',
       filters.quotes ? '有金句' : '',
     ].filter(Boolean);
-    const picker =
-      plan && set.length
-        ? button('calendar', null, mark('export', 16) + '导出日历', 'toolBtn')
-        : button('draw', null, mark('dice', 17) + '抽本书', 'toolBtn');
-    $('#readingTools').innerHTML =
-      '<div class="row">' +
+    const calendar = plan && set.length;
+    const tool = (key, symbol, label, tip = label, active = false) =>
       button(
-        'filter',
+        key,
         null,
-        mark('filter', 17) + '更多筛选' + (count ? ' · ' + count : ''),
-        'toolBtn' + (count ? ' applied' : ''),
-      ) +
-      (count ? button('clearFilter', null, '清除', 'textBtn') : '') +
-      '</div>' +
-      (count ? '<span class="subtle ellipsis">' + esc(activeNames.join(' · ')) + '</span>' : '') +
-      '<div class="row">' +
-      picker +
-      '</div>';
+        mark(symbol, 17) +
+          '<span>' +
+          esc(label) +
+          '</span>' +
+          (active ? '<b>' + count + '</b>' : ''),
+        'toolBtn' + (active ? ' applied' : ''),
+        '',
+        ' title="' + esc(tip) + '" aria-label="' + esc(tip) + '"',
+      );
+    const summary = count ? '更多筛选 · ' + activeNames.join(' · ') : '更多筛选';
+    $('#readingTools').innerHTML =
+      tool('filter', 'filter', '更多筛选', summary, !!count) +
+      (count
+        ? button(
+            'clearFilter',
+            null,
+            mark('close', 14),
+            'clearFilter',
+            '',
+            ' aria-label="清除更多筛选" title="清除更多筛选"',
+          )
+        : '') +
+      (calendar ? tool('calendar', 'export', '导出日历') : tool('draw', 'dice', '抽本书'));
     logger.refreshTimer();
   }
   function openTrail() {
     const active = page() === 'trail';
+    document.documentElement.dataset.library = page();
+    if (active) $('.stats').dataset.kind = 'trail';
     for (const q of ['#extraShelf', '#starter', '.bar', '#readingTools', '#books'])
       $(q).hidden = active;
     $('#footprints').hidden = !active;
@@ -709,6 +708,8 @@ function createReadingUI(api) {
     button,
     mark,
     choose: logger.choose,
+    controls: shelfUI.controls,
+    jacket: shelfUI.jacket,
     manage: organizer.enhance,
     attachDraft,
     completedDraft,
