@@ -1,7 +1,7 @@
 'use strict';
 
 // No DOM or storage dependencies. This module also runs in the Node test runner.
-function createLibrary(catalog) {
+function createLibrary(baseCatalog, extend, uid = () => crypto.randomUUID()) {
   const features = typeof module !== 'undefined' ? require('./reading.js') : Reading;
   const norm = (title) =>
     title
@@ -27,6 +27,11 @@ function createLibrary(catalog) {
     return date.toISOString().slice(0, 10);
   }
 
+  // Editions can extend the catalog without mutating the shared book definitions.
+  // The host always validates imported rows before handing them to an edition.
+  const edition =
+    extend?.({ catalog: baseCatalog.map((b) => ({ ...b })), norm, localDay, shift, uid }) || {};
+  const catalog = edition.catalog ?? baseCatalog;
   function planFor(firstDay, index, goal) {
     const start = shift(firstDay, 14 * index);
     return { start, end: shift(start, 13), goal };
@@ -171,7 +176,9 @@ function createLibrary(catalog) {
     if (data?.version === 1) return migrate(data.books);
     if (data?.version !== 2 && data?.version !== 3 && data?.version !== 4)
       throw new Error('未知的备份版本');
-    return validate(data.books);
+    const checked = validate(data.books);
+    if (data.version === 4 || !edition.afterRestore) return checked;
+    return edition.afterRestore(checked, data);
   }
 
   function restorePicks(books, newId) {
@@ -212,6 +219,28 @@ function createLibrary(catalog) {
     return { next, added };
   }
 
+  // Edits replace the book object. Weak keys automatically retire stale indices.
+  const searchIndex = new WeakMap();
+  function searchText(book) {
+    if (!searchIndex.has(book))
+      searchIndex.set(
+        book,
+        [
+          book.title,
+          book.author,
+          book.source,
+          book.reason,
+          book.notes,
+          book.category,
+          book.plan?.goal,
+          recordWords(book),
+        ]
+          .join(' ')
+          .toLowerCase(),
+      );
+    return searchIndex.get(book);
+  }
+
   // The recommendation tab filters shelf membership instead of reading progress.
   function filterBooks(
     books,
@@ -222,13 +251,7 @@ function createLibrary(catalog) {
       const status = page === 'rec' ? Number(b.shelf) : b.status;
       if (filter !== -1 && filter !== status) return false;
       if (category && category !== b.category) return false;
-      return (
-        !q ||
-        [b.title, b.author, b.source, b.reason, b.notes, b.category, b.plan?.goal, recordWords(b)]
-          .join(' ')
-          .toLowerCase()
-          .includes(q)
-      );
+      return !q || searchText(b).includes(q);
     });
     if (page === 'plan')
       return result.sort(
@@ -248,6 +271,8 @@ function createLibrary(catalog) {
     return result.sort(sorters[order]);
   }
   return {
+    edition,
+    picks: catalog,
     norm,
     localDay,
     shift,

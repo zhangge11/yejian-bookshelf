@@ -99,6 +99,23 @@ function createReadingUI(api) {
     dialog.querySelector('.inner').prepend(el);
     setTimeout(() => el.remove(), 2600);
   }
+  if (desktop) {
+    window.chrome?.webview?.addEventListener('message', (e) => {
+      const result = Interaction.receipt(e.data);
+      if (!result) return;
+      const action = result.reveal && {
+        label: '打开所在文件夹',
+        run: () => {
+          try {
+            window.chrome.webview.postMessage(result.reveal);
+          } catch {
+            toast('无法打开所在文件夹，请在资源管理器中查看。');
+          }
+        },
+      };
+      toast(result.message, null, action);
+    });
+  }
   function download(blob, title) {
     const filename = title
       .replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_')
@@ -106,7 +123,7 @@ function createReadingUI(api) {
     if (desktop) {
       // Use a native Save As dialog, even for repeated exports in the same session.
       const reader = new FileReader();
-      const failed = () => alert('未能导出文件。请检查文件大小和数据目录权限。');
+      const failed = () => toast('未能导出文件。请检查文件大小和数据目录权限。');
       reader.onload = () => {
         try {
           if (!desktop.Export(filename, String(reader.result).split(',')[1])) failed();
@@ -235,14 +252,23 @@ function createReadingUI(api) {
     form.addEventListener('input', save);
   }
   function shortcuts(e) {
-    if (e.isComposing || e.altKey || e.shiftKey || e.defaultPrevented) return;
+    if (
+      e.isComposing ||
+      e.keyCode === 229 ||
+      e.altKey ||
+      e.shiftKey ||
+      e.defaultPrevented ||
+      $('#question')
+    )
+      return;
     const key = e.key.toLowerCase(),
       control = e.ctrlKey || e.metaKey;
     if (dialog.open) {
-      const form = dialog.querySelector('#journalEditor,#readLog,#editor,#tasteForm,#schedule');
+      const form = dialog.querySelector(Interaction.forms);
       if (form && control && (key === 'enter' || (desktop && key === 's'))) {
         e.preventDefault();
-        if (!form.querySelector('.primary:disabled')) form.requestSubmit();
+        if (!e.repeat && !form.querySelector('button.primary:disabled,#ok:disabled'))
+          form.requestSubmit();
       }
       return;
     }

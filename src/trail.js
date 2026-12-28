@@ -527,12 +527,12 @@ function createTrail(api) {
             '"></label></div><div id="extracts"></div>');
     if (journal) {
       renderEntries();
-      $('#entrySearch').oninput = (e) => {
-        text = e.target.value;
+      Interaction.bindSearch($('#entrySearch'), (value) => {
+        text = value;
         shown = 24;
         pick = -1;
         renderEntries();
-      };
+      });
     }
     if ($('#pickMonth')) $('#pickMonth').onchange = (e) => setPeriod(e.target.value);
     if ($('#yearPicker'))
@@ -614,7 +614,7 @@ function createTrail(api) {
     $('#saveCard').onclick = () => {
       const file = '页间-' + name + (pages > 1 ? '-' + (number + 1) : '') + '.png';
       if (image) download(image, file);
-      else alert('图片生成失败，请重试。');
+      else toast('图片生成失败，请重试。');
     };
     draw();
   }

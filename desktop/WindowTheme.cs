@@ -29,7 +29,7 @@ namespace Yejian
         {
             color = Color.Empty;
             int value;
-            if (text.Length != 7 || text[0] != '#' || !Int32.TryParse(text.Substring(1),
+            if (text == null || text.Length != 7 || text[0] != '#' || !Int32.TryParse(text.Substring(1),
                 NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out value)) return false;
             color = Color.FromArgb((value >> 16) & 255, (value >> 8) & 255, value & 255);
             return true;
@@ -42,7 +42,25 @@ namespace Yejian
             try { message = e.TryGetWebMessageAsString(); }
             catch (ArgumentException) { return; }
             catch (COMException) { return; }
-            if (String.IsNullOrEmpty(message) || message.Length > 40) return;
+            if (String.IsNullOrEmpty(message) || message.Length > 240) return;
+            if (message.StartsWith("yejian-timer|",StringComparison.Ordinal))
+            {
+                if (closeAfterSaving) return;
+                if (message=="yejian-timer|idle") Text=IdleTitle;
+                else {
+                    var fields=message.Split('|');
+                    if(fields.Length==3 && System.Text.RegularExpressions.Regex.IsMatch(fields[1],
+                        @"\A(?:[0-9]{2,6}:)?[0-5][0-9]:[0-5][0-9]\z") && fields[2].Length>0 &&
+                        !System.Text.RegularExpressions.Regex.IsMatch(fields[2],@"[\p{Cc}\p{Cf}]"))
+                        Text="页间 · "+fields[1]+" · "+fields[2];
+                }
+                return;
+            }
+            if(message.StartsWith("yejian-reveal|",StringComparison.Ordinal))
+            {
+                RevealExport(message.Substring("yejian-reveal|".Length));
+                return;
+            }
             string[] data = message.Split('|');
             Color background, text;
             if (data.Length != 4 || data[0] != "yejian-theme" ||
@@ -51,8 +69,6 @@ namespace Yejian
             darkFrame = data[1] == "dark";
             captionColor = background;
             captionText = text;
-            BackColor = background;
-            view.DefaultBackgroundColor = background;
             ApplyFrame();
         }
 
@@ -72,6 +88,14 @@ namespace Yejian
             try
             {
                 bool contrast = SystemInformation.HighContrast;
+                Color canvas=contrast ? SystemColors.Window : captionColor;
+                if(BackColor!=canvas) BackColor=canvas;
+                if(status!=null) {
+                    status.BackColor=canvas;
+                    status.ForeColor=contrast ? SystemColors.WindowText : captionText;
+                }
+                if(view!=null && !view.IsDisposed && view.DefaultBackgroundColor!=canvas)
+                    view.DefaultBackgroundColor=canvas;
                 int dark = darkFrame && !contrast ? 1 : 0;
                 int background = contrast ? DWMWA_COLOR_DEFAULT : ColorTranslator.ToWin32(captionColor);
                 int foreground = contrast ? DWMWA_COLOR_DEFAULT : ColorTranslator.ToWin32(captionText);

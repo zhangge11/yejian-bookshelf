@@ -1,6 +1,10 @@
 'use strict';
 (function () {
+  const uid = () =>
+    crypto.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2);
   const {
+    edition,
+    picks: builtins,
     migrate,
     validate,
     restore,
@@ -14,7 +18,7 @@
     shelveBooks,
     readRecords,
     completionPatch,
-  } = createLibrary(catalog);
+  } = createLibrary(catalog, typeof createEdition === 'function' ? createEdition : null, uid);
   const $ = (q) => document.querySelector(q),
     $$ = (q) => [...document.querySelectorAll(q)];
   const paths = {
@@ -75,14 +79,13 @@
     view = 'grid',
     page = 'all',
     filter = -1,
-    timer,
     locked = false;
-  const uid = () =>
-    crypto.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2);
   const categoryFilter = $('#cat'),
     legacyKey = 'yejian.books.v1';
-  const collectionName = undefined;
+  const collectionName = edition.collection;
   const desktop = window.yejianDesktop || null;
+  const { modal, ask, dirty, notify } = createDialogs({ dialog, icon, esc, notice: $('#toast') });
+  const ordering = Interaction.sortPreference(Array.from(sort.options, (option) => option.value));
   let saved,
     extras = { goals: {}, bin: [] };
   function decodeLibrary(raw, allowLegacyArray = false) {
@@ -91,19 +94,23 @@
     const source = Array.isArray(data)
       ? { version: 2, books: data, collection: localStorage.getItem(key + '.collection') }
       : data;
-    return Reading.unpack(source, restore, validate, collectionName);
+    return Reading.unpack(source, restore, validate);
   }
   try {
-    saved = desktop ? desktop.Read() || null : localStorage.getItem(key);
-    if (saved === null) {
+    let raw;
+    if (desktop) ({ revision: saved, raw } = Interaction.snapshot(desktop.Read()));
+    else raw = saved = localStorage.getItem(key);
+    if (raw === null) {
       const old = desktop ? null : localStorage.getItem(legacyKey);
       books = migrate(old ? JSON.parse(old) : []);
     } else {
-      const loaded = decodeLibrary(saved, true);
+      const loaded = decodeLibrary(raw, true);
       books = loaded.books;
       extras = { goals: loaded.goals, bin: loaded.bin };
     }
-    if (localStorage.getItem(key + '.view') === 'list') view = 'list';
+    try {
+      if (localStorage.getItem(key + '.view') === 'list') view = 'list';
+    } catch {}
   } catch {
     locked = true;
     books = [];
@@ -117,29 +124,33 @@
         (locked && !(desktop && replacing && typeof saved === 'string')) ||
         (!desktop && localStorage.getItem(key) !== saved)
       ) {
-        alert('书单已在其他页面更新或无法读取，请重新打开后再操作。');
+        toast('书单已在其他页面更新或无法读取，请重新打开后再操作。');
         return false;
       }
       const json = JSON.stringify(packData(next, settings));
       if (desktop) {
-        const result = desktop.Write(saved || '', json, replacing);
-        if (result !== 'ok') {
-          alert(result);
+        const result = desktop.Write(saved ?? 'missing', json, replacing);
+        const revision = Interaction.savedRevision(result);
+        if (!revision) {
+          toast(result || '未能确认保存，请重新打开页间。');
           return false;
         }
-      } else localStorage.setItem(key, json);
+        saved = revision;
+      } else {
+        localStorage.setItem(key, json);
+        saved = json;
+      }
       if (replacing) {
         locked = false;
         reader.forgetDrafts();
       }
-      saved = json;
       books = next;
       extras = settings;
       const welcome = $('#welcome');
       if (welcome) welcome.hidden = true;
       return true;
     } catch {
-      alert(
+      toast(
         desktop
           ? '未能写入本机数据文件。请检查磁盘空间和文件权限。'
           : '保存失败。请检查浏览器是否允许本地存储，或导出备份后减少上传的封面数量。',
@@ -169,6 +180,7 @@
   }
 
   page = books.some((b) => b.shelf) ? 'all' : 'rec';
+  sort.value = ordering.read(page);
   const find = (id) => books.find((b) => b.id === id);
   function saveSet(next, msg, undoable = false, settings = extras, replacing = false) {
     const prev = { books, extras };
@@ -297,24 +309,30 @@
   window.addEventListener('storage', (e) => {
     if (!desktop && (e.key === key || e.key === null) && !dialog.open) location.reload();
   });
-  function toast(msg, undo) {
-    clearTimeout(timer);
-    const el = $('#toast');
-    el.hidden = false;
-    el.textContent = msg;
+  function toast(msg, undo = null, action = null) {
+    const buttons = [];
     if (undo) {
       const after = saved;
-      el.insertAdjacentHTML('beforeend', '<button>撤销</button>');
-      el.querySelector('button').onclick = () => {
-        if (saved === after && commit(undo.books, undo.extras)) {
-          render();
-          toast('已撤销');
-        } else toast('书单已经更新');
-      };
+      buttons.push({
+        label: '撤销',
+        run: () => {
+          if (saved !== after) return toast('书单已经更新');
+          if (commit(undo.books, undo.extras)) {
+            render();
+            undo.focus?.();
+            toast('已撤销');
+          }
+        },
+      });
     }
-    timer = setTimeout(() => (el.hidden = true), undo ? 6500 : 2600);
+    if (action) buttons.push(action);
+    notify(msg, buttons);
   }
   function cover(b) {
+    if (b.cover == null && b.title && edition.art) {
+      const art = edition.art(b);
+      if (art) return art;
+    }
     const n = typeof b.cover === 'number' ? b.cover % 12 : b.cover;
     if (typeof n === 'number')
       return (
@@ -369,19 +387,6 @@
     );
   }
 
-  function modal(title, content) {
-    dialog.innerHTML =
-      '<div class="mhead"><h2 id="modalTitle">' +
-      title +
-      '</h2><button type="button" class="icon" aria-label="关闭" id="close">' +
-      icon('close', 21) +
-      '</button></div><div class="inner">' +
-      content +
-      '</div>';
-    $('#close').onclick = () => dialog.close();
-    if (!dialog.open) dialog.showModal();
-    dialog.scrollTop = 0;
-  }
   function foot(ok, danger = false) {
     return (
       '<div class="foot"><button type="button" class="plain" id="cancel">取消</button><button id="ok" class="' +
@@ -399,23 +404,28 @@
 
   // Book cards, filters, forms and navigation
   async function compress(file) {
+    if (!(await Interaction.acceptFile(file, 'image'))) throw Error('不支持的图片');
     const image = await createImageBitmap(file);
-    const canvas = document.createElement('canvas');
-    canvas.width = 300;
-    canvas.height = 450;
-    const c = canvas.getContext('2d'),
-      scale = Math.max(300 / image.width, 450 / image.height);
-    c.fillStyle = '#fff';
-    c.fillRect(0, 0, 300, 450);
-    c.drawImage(
-      image,
-      (300 - image.width * scale) / 2,
-      (450 - image.height * scale) / 2,
-      image.width * scale,
-      image.height * scale,
-    );
-    image.close();
-    return canvas.toDataURL('image/webp', 0.78);
+    try {
+      const canvas = document.createElement('canvas');
+      const width = (canvas.width = 420),
+        height = (canvas.height = 630);
+      const c = canvas.getContext('2d'),
+        scale = Math.max(width / image.width, height / image.height);
+      c.fillStyle = '#fff';
+      c.fillRect(0, 0, width, height);
+      c.imageSmoothingQuality = 'high';
+      c.drawImage(
+        image,
+        (width - image.width * scale) / 2,
+        (height - image.height * scale) / 2,
+        image.width * scale,
+        image.height * scale,
+      );
+      return canvas.toDataURL('image/webp', 0.8);
+    } finally {
+      image.close();
+    }
   }
 
   const titles = { all: '我的书架', rec: '好书推荐', plan: '阅读计划', trail: '阅读足迹' };
@@ -443,7 +453,11 @@
       '》" title="更多操作">' +
       icon('more', 20) +
       '</button>';
-    const tag = '<span class="tag">' + esc(b.category) + '</span>';
+    const category = '<span class="tag">' + esc(b.category) + '</span>';
+    const tag =
+      rec && edition.badge
+        ? '<span class="recMeta">' + category + edition.badge(b) + '</span>'
+        : category;
     const content = rec
       ? '<button class="reason"' + open + '>' + esc(b.reason || '点击填写推荐理由') + '</button>'
       : plan
@@ -490,6 +504,29 @@
       '</div></article>'
     );
   }
+  // A broad search can leave hundreds of cards untouched. Reuse nodes by
+  // immutable record identity, keeping only actual results in the live grid.
+  // A timer transition changes quick-action labels even on unmodified books.
+  let tiles = new WeakMap();
+  $('#timerPill').addEventListener('timerchange', () => {
+    tiles = new WeakMap();
+  });
+  function displayGrid(grid, list) {
+    const missing = list.filter((book) => !tiles.has(book));
+    if (missing.length) {
+      const fragment = document.createElement('template');
+      fragment.innerHTML = missing.map(card).join('');
+      Array.from(fragment.content.children).forEach((node, i) => tiles.set(missing[i], node));
+    }
+    const nodes = list.map((book) => tiles.get(book));
+    const active = new Set(nodes);
+    for (const child of Array.from(grid.children)) if (!active.has(child)) child.remove();
+    let cursor = grid.firstElementChild;
+    for (const node of nodes) {
+      if (node === cursor) cursor = cursor.nextElementSibling;
+      else grid.insertBefore(node, cursor);
+    }
+  }
   function render() {
     menu.hidden = true;
     const rec = page === 'rec',
@@ -521,9 +558,14 @@
         ]
       : [[set.length, plan ? '本计划' : '本藏书'], ...byState];
     $('#starter').innerHTML = plan
-      ? '<section class="starter"><div><h3>慢读计划 · 四本书</h3><p>时间简史 · 悉达多 · 纳瓦尔宝典 · 金钱心理学</p></div>' +
-        btn('template', '', '查看安排') +
-        '</section>'
+      ? edition.planner
+        ? '<section class="starter"><div><h3>从书单制定计划</h3><p>挑选想读的书，自定开始日期。</p></div><div class="planOptions">' +
+          btn('template', '', '四本慢读') +
+          btn('weeks', '', esc(edition.planner.label)) +
+          '</div></section>'
+        : '<section class="starter"><div><h3>慢读计划 · 四本书</h3><p>时间简史 · 悉达多 · 纳瓦尔宝典 · 金钱心理学</p></div>' +
+          btn('template', '', '查看安排') +
+          '</section>'
       : '';
     const labels = rec ? ['全部', '未加入', '已加入'] : ['全部', ...states];
     reader.controls(counts, labels, filter);
@@ -538,25 +580,29 @@
     reader.decorate(set, list);
     const grid = $('#books');
     grid.className = view + (rec || plan ? ' recs' : '') + (plan ? ' plans' : '');
-    grid.innerHTML =
-      list.map(card).join('') ||
-      '<div class="empty">' +
-        icon(plan ? 'calendar' : rec ? 'star' : 's1', 36) +
-        '<p>' +
-        (set.length
-          ? '没有符合条件的书'
-          : plan
-            ? '先挑一本喜欢的书，给它留一段时间。'
-            : rec
-              ? '还没有推荐书籍'
-              : '书架还空着，去推荐区挑一本吧。') +
-        '</p>' +
-        btn(
-          set.length ? 'reset' : plan ? 'schedule' : rec ? 'new' : 'discover',
-          '',
-          set.length ? '清除筛选' : plan ? '制定计划' : rec ? '添加推荐' : '浏览好书推荐',
-        ) +
-        '</div>';
+    if (page === 'all' && view === 'grid' && list.length) displayGrid(grid, list);
+    else {
+      if (page !== 'all' || view !== 'grid') tiles = new WeakMap();
+      grid.innerHTML =
+        list.map(card).join('') ||
+        '<div class="empty">' +
+          icon(plan ? 'calendar' : rec ? 'star' : 's1', 36) +
+          '<p>' +
+          (set.length
+            ? '没有符合条件的书'
+            : plan
+              ? '先挑一本喜欢的书，给它留一段时间。'
+              : rec
+                ? '还没有推荐书籍'
+                : '书架还空着，去推荐区挑一本吧。') +
+          '</p>' +
+          btn(
+            set.length ? 'reset' : plan ? 'schedule' : rec ? 'new' : 'discover',
+            '',
+            set.length ? '清除筛选' : plan ? '制定计划' : rec ? '添加推荐' : '浏览好书推荐',
+          ) +
+          '</div>';
+    }
     $('footer').textContent = locked
       ? '读取书单失败，请检查浏览器存储权限。'
       : '显示 ' + list.length + (desktop ? ' 本 · 数据保存在本机' : ' 本 · 数据保存在当前浏览器');
@@ -566,9 +612,10 @@
     window.scrollTo(0, 0);
     reader.reset(p);
     filter = -1;
+    stopSearch();
     query.value = '';
     categoryFilter.value = '';
-    sort.value = 'new';
+    sort.value = ordering.read(page);
     render();
   }
   $$('[data-page]').forEach((b) => (b.onclick = () => go(b.dataset.page)));
@@ -582,23 +629,56 @@
         render();
       }),
   );
-  query.oninput = render;
-  categoryFilter.onchange = sort.onchange = render;
+  const stopSearch = Interaction.bindSearch(query, render);
+  categoryFilter.onchange = render;
+  sort.onchange = () => {
+    ordering.save(page, sort.value);
+    render();
+  };
   $('#add').onclick = () =>
     page === 'trail' ? reader.choose() : page === 'plan' ? schedule() : edit();
   document.addEventListener('change', (e) => {
     const id = e.target.dataset.state;
     if (!id) return;
-    const prev = find(id),
-      status = +e.target.value,
-      b = { ...prev, status, updated: Date.now() };
-    if (!commit(books.map((o) => (o.id === id ? b : o)))) {
-      e.target.value = prev.status;
+    const change = Interaction.statusChange(books, id, Number(e.target.value));
+    if (!change) return;
+    // The browser already changed this select. Do not reuse it on undo.
+    tiles.delete(find(id));
+    const index = $$('#books [data-state]').indexOf(e.target);
+    const inDetail = dialog.open;
+    const focus = () => {
+      if (inDetail && dialog.open) {
+        detail(find(id));
+        dialog.querySelector('[data-state]')?.focus({ preventScroll: true });
+        return;
+      }
+      const list = $$('#books [data-state]');
+      const target =
+        list.find((el) => el.dataset.state === id) ||
+        list[Math.min(index, list.length - 1)] ||
+        $('.tabs button.active') ||
+        $('nav button.active');
+      target?.focus({ preventScroll: true });
+    };
+    const undo = { books: change.previous, extras, focus };
+    if (!commit(change.next)) {
+      e.target.value = find(id).status;
       return;
     }
     render();
-    if (dialog.open) detail(b);
-    else toast('已标为「' + states[status] + '」');
+    focus();
+    const after = saved;
+    const today = change.markToday && {
+      label: '记为今天读完',
+      run: () => {
+        if (saved !== after) return toast('书单已经更新');
+        if (!commit(change.markToday(localDay()))) return;
+        render();
+        focus();
+        toast('已记为今天读完', undo);
+      },
+    };
+    toast('已标为「' + states[change.book.status] + '」', undo, today);
   });
   function finishText(value) {
     return value.replace('T', ' ').replaceAll('-', '.');
@@ -882,6 +962,7 @@
         (b.shelf ? statusBox(b) : '') +
         (page === 'plan' && b.shelf ? shelfAction(b) : '') +
         '</div></div></div>' +
+        (edition.badge?.(b) ? '<div class="detailRating">' + edition.badge(b) + '</div>' : '') +
         reader.detailSection(b) +
         journalPanel(b) +
         block('推荐理由' + (b.source ? ' · ' + b.source : ''), b.reason) +
@@ -942,6 +1023,21 @@
           );
         case 'schedule':
           return schedule(b);
+        case 'weeks':
+          return edition.planner?.open({
+            $,
+            all: $$,
+            getBooks: () => books,
+            cover,
+            modal,
+            dateInput,
+            foot,
+            addShelfChoices,
+            find,
+            saveSet,
+            go,
+            dialog,
+          });
         case 'template':
           return template();
         case 'discover':
@@ -1006,10 +1102,12 @@
       notes: '',
     };
     let image = b.cover;
-    const opts = [...new Set([...categories, ...categoriesOf(books), '未分类'])];
+    const opts = [
+      ...new Set([...(edition.categories || categories), ...categoriesOf(books), '未分类']),
+    ];
     modal(
       book ? '编辑书籍' : b.rec ? '添加推荐' : '添加书籍',
-      '<form id="editor"><div class="formtop"><button type="button" id="upload" aria-label="上传封面"></button><input hidden id="image" type="file" accept="image/png,image/jpeg,image/webp"><div>' +
+      '<form id="editor"><div class="formtop"><button type="button" id="upload" aria-label="上传封面，支持拖入图片"></button><input hidden id="image" type="file" accept="image/png,image/jpeg,image/webp"><div>' +
         '<label class="group">书名 *<input class="field" id="title" required maxlength="180" placeholder="输入书名" value="' +
         esc(b.title) +
         '"></label>' +
@@ -1061,6 +1159,7 @@
       title = $('#title'),
       rec = $('#rec'),
       file = $('#image');
+    form.dataset.coverChanged = 'false';
     setupBookDate(form, b, shelf);
     $('#category').parentElement.insertAdjacentHTML(
       'afterend',
@@ -1090,30 +1189,52 @@
       $('#resetCover').hidden = image === null;
     }
     refreshCover();
+    let request = 0;
+    const upload = $('#upload');
+    upload.title = '选择或拖入 JPG、PNG、WebP 图片（最多 32 MB）';
     $('#resetCover').onclick = () => {
+      request++;
       image = null;
+      delete form.dataset.loadingCover;
+      form.dataset.coverChanged = String(image !== b.cover);
       file.value = '';
+      ok.disabled = false;
       refreshCover();
     };
-    $('#upload').onclick = () => file.click();
-    file.onchange = async () => {
-      if (!file.files[0]) return;
+    async function setCover(source) {
+      if (!source) return;
+      const current = ++request;
       ok.disabled = true;
+      form.dataset.loadingCover = 'true';
       try {
-        image = await compress(file.files[0]);
-        if (form.isConnected) refreshCover();
+        const result = await compress(source);
+        if (current !== request || !form.isConnected || !dialog.open) return;
+        image = result;
+        form.dataset.coverChanged = String(image !== b.cover);
+        refreshCover();
       } catch {
-        alert('图片读取失败，请试试 JPG、PNG 或 WebP 格式。');
+        if (current === request && form.isConnected && dialog.open)
+          toast('图片读取失败，请选择不超过 32 MB 的 JPG、PNG 或 WebP 图片。');
       } finally {
-        ok.disabled = false;
+        if (current === request) {
+          ok.disabled = false;
+          delete form.dataset.loadingCover;
+        }
       }
+    }
+    upload.onclick = () => file.click();
+    file.onchange = () => {
+      setCover(file.files[0]);
+      file.value = '';
     };
+    upload.addEventListener('coverfile', (e) => setCover(e.detail));
     rec.onchange = () => ($('#fields').hidden = !rec.checked);
     rec.onchange();
     $('#cancel').onclick = () => dialog.close();
     title.oninput = () => title.setCustomValidity('');
     form.onsubmit = (e) => {
       e.preventDefault();
+      if (ok.disabled) return;
       if (!title.value.trim()) {
         title.setCustomValidity('请输入书名');
         title.reportValidity();
@@ -1151,24 +1272,29 @@
       if (same && (!book || norm(book.title) !== norm(o.title))) {
         if (!checkPages(same)) return;
         if (!book && shelf && !same.shelf) {
-          if (confirm('推荐区已有这本书。直接加入书架并使用现有书籍信息吗？'))
-            update(
-              same,
-              {
-                shelf: true,
-                added: now,
-                ...(o.status !== 0 ? { status: o.status } : {}),
-                ...(o.finishedAt ? { finishedAt: o.finishedAt } : {}),
-                ...(!same.totalPages && o.totalPages ? { totalPages: o.totalPages } : {}),
-                notes: [same.notes, o.notes].filter(Boolean).join('\n'),
-              },
-              '已加入书架',
-              true,
-            );
+          ask(
+            '已在好书推荐中',
+            '推荐区已有这本书。直接加入书架并使用现有书籍信息吗？',
+            '加入书架',
+            () =>
+              update(
+                same,
+                {
+                  shelf: true,
+                  added: now,
+                  ...(o.status !== 0 ? { status: o.status } : {}),
+                  ...(o.finishedAt ? { finishedAt: o.finishedAt } : {}),
+                  ...(!same.totalPages && o.totalPages ? { totalPages: o.totalPages } : {}),
+                  notes: [same.notes, o.notes].filter(Boolean).join('\n'),
+                },
+                '已加入书架',
+                true,
+              ),
+          );
           return;
         }
         if (!book && !shelf && !same.rec) {
-          if (confirm('书架已有这本书，将推荐信息添加到现有记录吗？')) {
+          ask('书架已有这本书', '将推荐信息添加到现有记录吗？', '加入推荐', () => {
             update(
               same,
               {
@@ -1180,10 +1306,10 @@
               },
               '已加入好书推荐',
             );
-          }
+          });
           return;
         }
-        alert('已有同名书籍，可直接编辑现有记录。');
+        toast('已有同名书籍，可直接编辑现有记录。');
         return;
       }
       if (!commit(book ? base.map((x) => (x.id === o.id ? o : x)) : [o, ...base])) return;
@@ -1281,7 +1407,7 @@
       '选一条值得尝试的建议，也记下一条不同意的。',
       '读几个故事，想想对自己来说多少钱算足够。',
     ];
-    const picks = catalog
+    const picks = builtins
       .slice(0, 4)
       .map((original, i) => ({
         b: books.find((b) => norm(b.title) === norm(original.title)),
@@ -1289,7 +1415,7 @@
       }))
       .filter((o) => o.b);
     modal(
-      '慢读计划',
+      edition.planner ? '四本慢读' : '慢读计划',
       '<form id="template"><p class="muted">点「加入书架」可单独收藏。勾选多本后可仅加入书架，或按顺序每本安排两周。</p>' +
         dateInput('从哪天开始', 'start', localDay()) +
         '<div id="picks">' +
@@ -1367,17 +1493,9 @@
   $('#manage').onclick = () => manageLibrary(false);
   $('#settings').onclick = () => manageLibrary(true);
   function manageLibrary(settings) {
-    modal(
-      settings ? '设置与数据备份' : '书单管理',
-      '<div class="manage"><p>书架 ' +
-        books.filter((b) => b.shelf).length +
-        ' 本 · 推荐 ' +
-        books.filter((b) => b.rec).length +
-        ' 本 · 计划 ' +
-        books.filter((b) => b.plan).length +
-        ' 项</p><button class="plain" id="download"></button><button class="plain" id="restore"></button><button class="plain" id="refresh"></button></div>',
-    );
+    modal(settings ? '设置' : '书单管理', '<div class="manage"></div>');
     reader.manage(settings);
+    if (settings) return;
     $('#download').onclick = () =>
       reader.download(
         new Blob([JSON.stringify(packData(), null, 2)], { type: 'application/json' }),
@@ -1389,17 +1507,71 @@
       if (saveSet(next, '已补回内置推荐', true)) go('rec');
     };
   }
-  $('#backup').onchange = async (e) => {
-    const file = e.target.files[0];
+  async function previewFile(file) {
     if (!file) return;
-    e.target.value = '';
+    const current = dialog.open ? dialog.querySelector('.inner') : null;
     try {
-      if (file.size > 128 * 1024 * 1024) throw Error();
-      openBackup(await file.text());
+      if (!(await Interaction.acceptFile(file, 'json'))) throw Error();
+      const data = await file.text();
+      if (
+        $('#question') ||
+        dirty() ||
+        (dialog.open ? dialog.querySelector('.inner') : null) !== current
+      )
+        return toast('请先完成当前操作，再导入备份。');
+      openBackup(
+        data.replace(/^\uFEFF/, ''),
+        current?.querySelector('#restore') ? () => $('#manage').click() : null,
+      );
     } catch {
-      alert('无法导入。请选择从「页间」导出的完整 JSON 备份文件。');
+      toast('无法导入。请选择从「页间」导出的完整 JSON 备份文件（最多 128 MB）。');
     }
+  }
+  $('#backup').onchange = (e) => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    previewFile(file);
   };
+
+  // Never let the browser handle a dropped URL, text, directory or file. A backup
+  // goes through the same validation and explicit preview as the file picker.
+  for (const type of ['dragenter', 'dragover', 'drop']) {
+    window.addEventListener(
+      type,
+      (e) => {
+        e.preventDefault();
+        const transfer = e.dataTransfer;
+        if (!transfer) return;
+        const zone = dialog.open && e.target.closest?.('#upload');
+        const files = transfer.types.includes('Files');
+        if (type !== 'drop') {
+          transfer.dropEffect = files ? 'copy' : 'none';
+          $('#upload')?.classList.toggle('over', !!zone && files);
+          return;
+        }
+        $('#upload')?.classList.remove('over');
+        if ($('#question')) return;
+        if (!files || transfer.files.length !== 1)
+          return toast('请一次拖入一个本地图片或 JSON 备份文件。');
+        const file = transfer.files[0];
+        if (/\.json$/i.test(file.name)) {
+          if (dirty()) return toast('请先保存或关闭当前编辑内容，再导入备份。');
+          return previewFile(file);
+        }
+        if (!zone) return toast('请把图片拖到编辑书籍的封面区域，或拖入完整 JSON 备份。');
+        zone.dispatchEvent(new CustomEvent('coverfile', { detail: file }));
+      },
+      true,
+    );
+  }
+  window.addEventListener(
+    'dragleave',
+    (e) => {
+      if (!e.relatedTarget || !e.relatedTarget.closest?.('#upload'))
+        $('#upload')?.classList.remove('over');
+    },
+    true,
+  );
   const reader = createReadingUI({
     selectState(value) {
       if (filter === value) return;

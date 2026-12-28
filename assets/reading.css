@@ -453,12 +453,36 @@ button:disabled {
   z-index: 7;
   color: var(--on-green);
   background: var(--green);
-  padding: 11px 17px;
-  gap: 11px;
+  display: flex;
+  align-items: center;
+  padding: 5px 6px 5px 15px;
+  gap: 9px;
   box-shadow: var(--floating-shadow);
   border-radius: 30px;
   max-width: 90vw;
   font-size: 0.9rem;
+}
+#timerPanel,
+#timerToggle {
+  min-height: 34px;
+  color: inherit;
+  border-radius: 9999px;
+}
+#timerPanel {
+  min-width: 0;
+}
+#timerPanel:hover span {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+#timerToggle {
+  padding-inline: 12px;
+  white-space: nowrap;
+  background: color-mix(in srgb, var(--on-green) 16%, transparent);
+  font-weight: 600;
+}
+#timerToggle:hover {
+  background: color-mix(in srgb, var(--on-green) 25%, transparent);
 }
 #timerPill span {
   max-width: min(200px, 37vw);

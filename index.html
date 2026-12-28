@@ -4,6 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" />
+    <link rel="icon" href="data:," />
     <title>页间 · 我的书架</title>
     <meta
       name="description"
@@ -71,13 +72,7 @@
           <button data-page="trail" data-icon="trail">阅读足迹</button>
         </nav>
         <div class="actions">
-          <button
-            type="button"
-            id="settings"
-            title="设置与数据备份"
-            aria-label="设置与数据备份"
-            aria-haspopup="dialog"
-          >
+          <button type="button" id="settings" title="设置" aria-label="设置" aria-haspopup="dialog">
             <svg
               width="19"
               height="19"
@@ -96,7 +91,7 @@
             </svg>
           </button>
           <button id="manage" title="书单管理" aria-label="书单管理" data-icon="data">
-            <span class="manageLabel">书单管理</span></button
+            <span class="manageLabel"><span>书单</span>管理</span></button
           ><button class="primary" id="add" data-icon="plus">添加书籍</button>
         </div>
       </div>
@@ -204,15 +199,20 @@
       </section>
       <div id="books"></div>
       <div id="footprints" hidden></div>
-      <button id="timerPill" aria-label="打开阅读计时" hidden></button>
+      <div id="timerPill" role="group" aria-label="阅读计时" hidden>
+        <button id="timerPanel" aria-label="打开阅读计时"></button>
+        <button id="timerToggle"></button>
+      </div>
       <footer></footer>
     </main>
     <div id="menu" hidden></div>
-    <div id="toast" role="status" hidden></div>
+    <div id="toast" role="status" aria-live="polite" hidden></div>
     <dialog aria-labelledby="modalTitle"></dialog>
     <input type="file" id="backup" accept=".json,application/json" hidden />
     <noscript>请启用 JavaScript 以使用本地书架。</noscript>
     <script src="src/catalog.js"></script>
+    <script src="src/interaction.js"></script>
+    <script src="src/dialogs.js"></script>
     <script src="src/reading.js"></script>
     <script src="src/files.js"></script>
     <script src="src/posters.js"></script>

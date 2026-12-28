@@ -52,8 +52,7 @@ function createOrganizer(api) {
   actions.notebook = () => {
     const selected = personal();
     if (!selected.length) {
-      if (dialog.open) alert('有书架或阅读记录后，就能导出手记。');
-      else toast('有书架或阅读记录后，就能导出手记。');
+      toast('有书架或阅读记录后，就能导出手记。');
       return;
     }
     named(F.notebook(selected), 'text/markdown', '阅读手记', 'md');
@@ -62,14 +61,13 @@ function createOrganizer(api) {
   actions.calendar = () => {
     const selected = books().filter((b) => b.plan);
     if (!selected.length) {
-      if (dialog.open) alert('先制定一个阅读计划。');
-      else toast('先制定一个阅读计划');
+      toast('先制定一个阅读计划。');
       return;
     }
     try {
       named(F.calendar(selected), 'text/calendar', '阅读计划', 'ics');
     } catch (err) {
-      alert(err.message);
+      toast(err.message);
     }
   };
   actions.bin = () => {
@@ -182,7 +180,7 @@ function createOrganizer(api) {
           target,
         ) +
         '</label>' +
-        '<label class="group">每行一本书<textarea class="field" id="batchText" rows="6" placeholder="《时间简史》——史蒂芬·霍金&#10;悉达多 | 赫尔曼·黑塞 | 文学&#10;宇宙"></textarea></label>' +
+        '<label class="group">每行一本书<textarea class="field" id="batchText" rows="6" placeholder="《时间简史》——斯蒂芬·霍金&#10;悉达多 | 赫尔曼·黑塞 | 文学&#10;宇宙"></textarea></label>' +
         '<p class="smallHint">可只填书名，也可以用竖线分隔书名、作者、分类，或从表格粘贴三列。遇到同名书会沿用原有记录。</p>' +
         '<div role="status" class="batchCount" id="batchCount"></div><div id="batchRows"></div>' +
         '<div class="foot">' +
@@ -236,15 +234,17 @@ function createOrganizer(api) {
     try {
       desktop.OpenFolder();
     } catch {
-      alert('无法打开数据目录。');
+      toast('无法打开数据目录。');
     }
   };
-  actions.snapshots = () => {
+  actions.settings = () => $('#settings').click();
+  actions.snapshots = () => showSnapshots(!!$('#compactSetting'));
+  function showSnapshots(fromSettings) {
     let names;
     try {
       names = JSON.parse(desktop.Snapshots());
     } catch {
-      alert('未能读取自动备份。');
+      toast('未能读取自动备份。');
       return;
     }
     modal(
@@ -262,18 +262,22 @@ function createOrganizer(api) {
           .join('') || '<p class="smallHint">还没有历史版本。下次更新书单前会自动保存。</p>') +
         '<div class="foot">' +
         button('folder', null, '打开数据目录', 'textBtn startSide') +
-        button('manage', null, '返回管理', 'plain') +
+        (fromSettings
+          ? button('settings', null, '返回设置', 'plain')
+          : button('manage', null, '返回管理', 'plain')) +
         '</div>',
     );
     for (const el of all('[data-snapshot]'))
       el.onclick = () => {
         try {
-          openBackup(desktop.Snapshot(names[Number(el.dataset.snapshot)].id), actions.snapshots);
+          openBackup(desktop.Snapshot(names[Number(el.dataset.snapshot)].id), () =>
+            showSnapshots(fromSettings),
+          );
         } catch {
-          alert('这份自动备份无法读取，请检查文件。');
+          toast('这份自动备份无法读取，请检查文件。');
         }
       };
-  };
+  }
   function enhance(settings) {
     const panel = $('.manage');
     const disabled = locked();
@@ -284,80 +288,77 @@ function createOrganizer(api) {
       content +
       '</div></div>';
     const item = (key, sym, title) => button(key, null, mark(sym, 18) + title, 'plain');
-    const restore = $('#restore'),
-      downloadAll = $('#download'),
-      refresh = $('#refresh');
-    const first = panel.querySelector('p');
-    panel.innerHTML = '';
-    if (!settings) panel.append(first);
     if (settings) {
-      panel.insertAdjacentHTML(
-        'beforeend',
+      panel.innerHTML =
         '<div class="manageGroup preferences"><h3>外观</h3><div class="preferenceRows">' +
-          '<button type="button" id="pickSetting">四季风景<span>' +
-          esc($('#changeScene').textContent) +
-          mark('right', 16) +
-          '</span></button>' +
-          '<label for="compactSetting">精简横幅<input type="checkbox" role="switch" id="compactSetting"' +
-          (document.documentElement.dataset.banner === 'compact' ? ' checked' : '') +
-          '></label></div></div>',
-      );
-      $('#pickSetting').onclick = () => $('#changeScene').click();
-    }
-    panel.insertAdjacentHTML(
-      'beforeend',
-      '<p class="smallHint">' +
-        (desktop
-          ? '保存在本机，关掉程序后仍会保留。换电脑前建议导出完整备份。'
-          : '保存在当前浏览器中。换设备、移动文件或清理浏览器前请先备份。') +
-        '</p>' +
-        (disabled
-          ? '<p class="softNote">无法读取当前书单。请检查存储权限或使用本机自动备份。</p>'
-          : '') +
-        (settings
-          ? ''
-          : group(
-              '书单整理',
-              item('batch', 'plus', '批量添加') +
-                item('bin', 'trash', '回收站 · ' + meta().bin.length),
-            )) +
+        '<button type="button" id="pickSetting">四季风景<span>' +
+        esc($('#changeScene').textContent) +
+        mark('right', 16) +
+        '</span></button>' +
+        '<label for="compactSetting">精简横幅<input type="checkbox" role="switch" id="compactSetting"' +
+        (document.documentElement.dataset.banner === 'compact' ? ' checked' : '') +
+        '></label></div></div>' +
         group(
-          '数据备份',
-          desktop
-            ? item('snapshots', 'history', '自动备份') + item('folder', 'folder', '打开数据目录')
-            : '',
+          '书库',
+          item('manage', 'data', '书单管理') +
+            (desktop ? item('snapshots', 'history', '自动备份') : ''),
         ) +
-        '<p class="smallHint">完整备份包含阅读记录、封面、年度目标和回收站。支持从旧版备份恢复。</p>' +
-        (settings
-          ? ''
-          : group(
-              '导出到其他应用',
-              item('csv', 'grid', '书目表格 CSV') +
-                item('notebook', 's1', '阅读手记 MD') +
-                item('calendar', 'calendar', '日历文件 ICS'),
-            ) +
-            '<p class="smallHint">表格含所有书目，手记含书评和摘录，日历含所有阅读计划。用完整备份可迁移已保存的内容。</p>') +
+        '<p class="smallHint">在书单管理中批量添加书籍、恢复备份或导出数据。</p>' +
         '<details class="manageHelp"><summary>快捷键与草稿</summary><p>Ctrl + K 或 / 聚焦搜索，Esc 清空搜索并退出，Ctrl + Enter 保存当前表单。' +
         (desktop ? 'Ctrl + 1 至 4 切换栏目，Ctrl + N 添加，Ctrl + S 保存。' : '') +
-        '</p><p>书评和金句的草稿仅暂存本机，保留最近 30 天内的 24 份，未保存草稿不随备份导出。</p></details>',
-    );
-    const groups = all('.manageGrid');
-    const backups = settings ? groups[0] : groups[1];
-    if (settings) {
-      refresh.hidden = true;
-      panel.append(refresh);
-    } else {
-      groups[0].append(refresh);
+        '</p><p>书评和金句的草稿仅暂存本机，保留最近 30 天内的 24 份，未保存草稿不随备份导出。</p></details>' +
+        '<p class="smallHint about">页间 · ' +
+        (desktop ? '桌面版' : '网页版') +
+        ' 2.2.0 · 数据仅保存在' +
+        (desktop ? '本机' : '当前浏览器') +
+        '</p>';
+      $('#pickSetting').onclick = () => $('#changeScene').click();
+      return;
     }
-    backups.prepend(downloadAll, restore);
-    downloadAll.innerHTML = mark('export', 18) + '完整备份 JSON';
-    restore.innerHTML = mark('import', 18) + '从备份恢复';
-    refresh.innerHTML = mark('star', 18) + '补回内置推荐';
+    const command = (id, sym, label) =>
+      '<button type="button" class="plain" id="' + id + '">' + mark(sym, 18) + label + '</button>';
+    const list = books();
+    panel.innerHTML =
+      '<p>书架 ' +
+      list.filter((b) => b.shelf).length +
+      ' 本 · 推荐 ' +
+      list.filter((b) => b.rec).length +
+      ' 本 · 计划 ' +
+      list.filter((b) => b.plan).length +
+      ' 项</p>' +
+      (disabled
+        ? '<p class="softNote">无法读取当前书单。请检查存储权限或使用本机自动备份。</p>'
+        : '') +
+      group(
+        '书单整理',
+        item('batch', 'plus', '批量添加') +
+          item('bin', 'trash', '回收站 · ' + meta().bin.length) +
+          command('refresh', 'star', '补回内置推荐'),
+      ) +
+      group(
+        '数据备份',
+        command('download', 'export', '完整备份 JSON') +
+          command('restore', 'import', '从备份恢复') +
+          (desktop
+            ? item('snapshots', 'history', '自动备份') + item('folder', 'folder', '打开数据目录')
+            : ''),
+      ) +
+      '<p class="smallHint">完整备份包含阅读记录、封面、年度目标和回收站。可将 JSON 文件拖入窗口，预览后再恢复。' +
+      (desktop ? '换电脑前请先导出完整备份。' : '换设备、移动文件或清理浏览器前请先备份。') +
+      '</p>' +
+      group(
+        '导出到其他应用',
+        item('csv', 'grid', '书目表格 CSV') +
+          item('notebook', 's1', '阅读手记 MD') +
+          item('calendar', 'calendar', '日历文件 ICS'),
+      ) +
+      '<p class="smallHint">表格含所有书目，手记含书评和摘录，日历含所有阅读计划。</p>';
     if (disabled)
       for (const el of panel.querySelectorAll('button'))
-        el.disabled =
-          el.id !== 'pickSetting' &&
-          !(desktop && (el === restore || ['folder', 'snapshots'].includes(el.dataset.leaf)));
+        el.disabled = !(
+          desktop &&
+          (el.id === 'restore' || ['folder', 'snapshots'].includes(el.dataset.leaf))
+        );
   }
   return { enhance };
 }

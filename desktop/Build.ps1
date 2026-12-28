@@ -33,14 +33,17 @@ $icon=Join-Path $Cache 'Yejian.ico'
 $defines=@()
 $files=@((Join-Path $PSScriptRoot 'Yejian.cs'),
          (Join-Path $PSScriptRoot 'WindowTheme.cs'),
-         (Join-Path $PSScriptRoot 'LibraryStore.cs'))
+         (Join-Path $PSScriptRoot 'WindowState.cs'),
+         (Join-Path $PSScriptRoot 'LibraryStore.cs'),
+         (Join-Path $PSScriptRoot 'StorageSupport.cs'),
+         (Join-Path $PSScriptRoot 'EmbeddedPage.cs'))
 if ($Page) {
     $defines+='PERSONAL'
     $Page=(Resolve-Path -LiteralPath $Page).Path
 } else {
     node (Join-Path $root 'scripts\build.mjs')
     if($LASTEXITCODE -ne 0){throw 'Failed to build UI.'}
-    $Page=Join-Path $root 'dist\yejian.html'
+    $Page=Join-Path $root 'dist\desktop\yejian.html'
 }
 if ($TestRun){
     $defines+='TEST'
@@ -63,6 +66,17 @@ $options=@('/nologo','/codepage:65001','/platform:x64','/target:winexe','/optimi
     "/out:$exe","/win32icon:$icon","/win32manifest:$manifest","/resource:$Page,Yejian.html",
     '/r:System.Windows.Forms.dll','/r:System.Drawing.dll','/r:System.Web.Extensions.dll',
     "/r:$runtime\Microsoft.Web.WebView2.Core.dll","/r:$runtime\Microsoft.Web.WebView2.WinForms.dll")
+# Only package assets referenced by this specific desktop build.
+$assetsRoot=Split-Path -Parent $Page
+$images=@(Get-Content -LiteralPath (Join-Path $assetsRoot 'images.txt') -Encoding UTF8 | Where-Object {$_})
+$expectedImages=if ($defines -contains 'PERSONAL'){20}else{19}
+if($images.Count -ne $expectedImages -or ($images | Sort-Object -Unique).Count -ne $expectedImages){throw 'Unexpected image manifest'}
+foreach($key in $images){
+    if($key -cnotmatch '^(scenery/)?[a-z0-9-]+\.webp$'){throw 'Invalid resource name'}
+    $file=Join-Path $assetsRoot "assets/$key"
+    if(!(Test-Path -LiteralPath $file -PathType Leaf)){throw "Missing image $key"}
+    $options+="/resource:$file,assets/$key"
+}
 if ($defines.Count){$options+=('/define:'+($defines -join ';'))}
 & $compiler @options @files
 if ($LASTEXITCODE -ne 0){throw 'Windows build failed.'}

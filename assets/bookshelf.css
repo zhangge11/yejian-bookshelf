@@ -908,7 +908,30 @@ dialog[open] {
   }
 }
 .mhead {
-  background: var(--overlay);
+  /* The sticky heading must obscure even the highest-contrast book covers. */
+  z-index: 4;
+  background: var(--surface);
+}
+#question {
+  width: min(390px, 92vw);
+  background: var(--surface);
+}
+#questionText {
+  margin-block: 12px 20px;
+  color: var(--grey);
+  overflow-wrap: anywhere;
+}
+#question .foot {
+  margin-top: 0;
+}
+#upload.over {
+  outline: 2px solid var(--green);
+  outline-offset: 4px;
+  background: var(--leaf-soft);
+}
+.manage .about {
+  padding-top: 8px;
+  border-top: var(--hairline);
 }
 .preferences .preferenceRows {
   background: var(--field-wash);
@@ -1129,12 +1152,13 @@ dialog[open] {
   }
 }
 @media (max-width: 1060px) {
-  .manageLabel {
+  .manageLabel span,
+  #manage svg {
     display: none;
   }
   #manage {
-    width: 35px;
-    padding: 0;
+    padding-inline: 10px;
+    white-space: nowrap;
   }
   #readingTools button {
     padding-inline: 8px;
@@ -1253,6 +1277,12 @@ dialog[open] {
   }
   [data-banner='compact'] .stats > * + *::before {
     left: -2px;
+  }
+}
+@media (max-width: 760px) {
+  /* Management remains reachable from the settings sheet. */
+  #manage {
+    display: none;
   }
 }
 @media (min-width: 671px) and (max-width: 760px) {

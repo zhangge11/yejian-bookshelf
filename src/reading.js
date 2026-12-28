@@ -91,7 +91,7 @@ const Reading = (() => {
     }
     return out;
   }
-  function unpack(data, restore, validate, collection) {
+  function unpack(data, restore, validate) {
     if (data?.version !== 4) return { books: restore(data), goals: {}, bin: [] };
     const { goals = {}, bin = [] } = data;
     check(
@@ -111,11 +111,7 @@ const Reading = (() => {
       return { book: checked, deleted };
     });
     // A full backup is authoritative. Avoid re-adding removed titles on import.
-    const books = restore({
-      version: 3,
-      books: data.books,
-      collection: collection ?? data.collection,
-    });
+    const books = restore(data);
     return { books, goals: { ...goals }, bin: removed };
   }
   const pack = (books, { goals, bin }, collection) => ({
@@ -307,23 +303,34 @@ const Reading = (() => {
       dates: Array.from({ length: last.getUTCDate() }, (_, i) => period + '-' + pad(i + 1)),
     };
   }
+  const extractIndex = new WeakMap();
+  function indexedEntries(book) {
+    if (extractIndex.has(book)) return extractIndex.get(book);
+    const base = [book.title, book.author, book.category, ...(book.tags || [])]
+      .join(' ')
+      .toLowerCase();
+    const rows = [];
+    function append(kind, text, location = '', idx = null) {
+      if (!text) return;
+      const entry = { book, kind, text, location, idx };
+      rows.push({ entry, value: base + ' ' + (text + ' ' + location).toLowerCase() });
+    }
+    (book.quotes || []).forEach((q, index) => append('quote', q.text, q.location, index));
+    append('review', book.review);
+    append('notes', book.notes);
+    for (const s of sessionList(book))
+      append('session', s.note, [s.day, positionText(s)].filter(Boolean).join(' · '), s.id);
+    extractIndex.set(book, rows);
+    return rows;
+  }
   function entries(books, type = 'all', search = '') {
     const words = search.trim().toLowerCase().split(/\s+/);
     const list = [];
     for (const book of [...books].sort((a, b) => b.updated - a.updated)) {
-      const base = [book.title, book.author, book.category, ...(book.tags || [])]
-        .join(' ')
-        .toLowerCase();
-      function append(kind, text, location = '', idx = null) {
-        if (!text || (type !== 'all' && type !== kind)) return;
-        const value = base + ' ' + (text + ' ' + location).toLowerCase();
-        if (words.every((q) => value.includes(q))) list.push({ book, kind, text, location, idx });
+      for (const { entry, value } of indexedEntries(book)) {
+        if ((type === 'all' || type === entry.kind) && words.every((q) => value.includes(q)))
+          list.push(entry);
       }
-      (book.quotes || []).forEach((q, index) => append('quote', q.text, q.location, index));
-      append('review', book.review);
-      append('notes', book.notes);
-      for (const s of sessionList(book))
-        append('session', s.note, [s.day, positionText(s)].filter(Boolean).join(' · '), s.id);
     }
     return list;
   }

@@ -153,6 +153,7 @@ function createLandscape() {
       );
     }
     button.onclick = () => {
+      const fromSettings = dialog.open && !!$('#compactSetting');
       modal(
         '切换风景',
         '<div id="landscapes"><button type="button" class="follow" data-pick="">' +
@@ -170,8 +171,9 @@ function createLandscape() {
       $('#landscapes').onclick = (e) => {
         const el = e.target.closest('[data-pick]');
         if (!el) return;
-        dialog.close();
         savePref({ ...pref, fixed: el.dataset.pick });
+        if (fromSettings) $('#settings').click();
+        else dialog.close();
       };
       $('#edgeToggle').onchange = (e) => savePref({ ...pref, edges: e.target.checked });
       sync();

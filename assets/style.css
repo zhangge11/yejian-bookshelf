@@ -563,8 +563,14 @@ textarea {
 }
 #toast {
   position: fixed;
-  bottom: 25px;
-  left: 50%;
+  inset: auto auto 25px 50%;
+  border: var(--hairline);
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 3px 15px;
   transform: translateX(-50%);
   background: var(--toast-paper);
   color: var(--on-toast);
@@ -578,7 +584,26 @@ textarea {
 }
 #toast button {
   color: var(--toast-accent);
-  margin-left: 18px;
+  font-weight: 600;
+  padding: 3px 0;
+}
+#toast button:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+#toast[popover]:popover-open {
+  max-width: min(95vw, 540px);
+}
+dialog > #toast:not([popover]) {
+  position: sticky;
+  bottom: 10px;
+  margin: auto;
+  transform: none;
+}
+@media (max-width: 670px) {
+  body:has(#timerPill:not([hidden])) > #toast {
+    bottom: calc(84px + env(safe-area-inset-bottom));
+  }
 }
 @media (max-width: 1100px) {
   #books {

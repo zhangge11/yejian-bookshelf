@@ -96,14 +96,21 @@ namespace Yejian
                 if(document.documentElement.dataset.banner==='compact') q('#toggleBanner').click();
                 return q('nav [data-page=all]').classList.contains('active');", "sample library");
 
-            await CheckAppearance(core, "winter-night");
             Size originalSize = ClientSize;
             double ratio = Double.Parse(await core.ExecuteScriptAsync("devicePixelRatio"),
                 System.Globalization.CultureInfo.InvariantCulture);
-            foreach (var size in new[] {new Size(1366,768), new Size(1228,634), new Size(980,509)})
+            double zoom=view.ZoomFactor;
+            var area=Screen.FromHandle(Handle).WorkingArea;
+            foreach(string scene in new[]{"spring-day","winter-night"})
             {
-                ClientSize = new Size((int)(size.Width * ratio), (int)(size.Height * ratio));
-                await Task.Delay(300);
+              await CheckAppearance(core,scene);
+              foreach (var size in new[] {new Size(1920,1080),new Size(1366,768),new Size(1228,634),new Size(980,509)})
+              {
+                // Use a 1x WebView if the physical screen cannot fit this client at its normal DPI.
+                double dpr=size.Width*ratio>area.Width || size.Height*ratio>area.Height ? 1.0 : ratio;
+                view.ZoomFactor=zoom*dpr/ratio;
+                ClientSize = new Size((int)(size.Width * dpr), (int)(size.Height * dpr));
+                await Task.Delay(500);
                 string result = await core.ExecuteScriptAsync(@"(()=>{
                     const selector = s=>document.querySelector(s), box = e=>e.getBoundingClientRect();
                     const top = box(selector('.jacket')).top;
@@ -116,14 +123,46 @@ namespace Yejian
                         'firstTop='+Math.floor(top), 'statusBottom='+bottom, 'gap='+(innerHeight-bottom)].join(' ');
                 })()");
                 if (!result.StartsWith("\"")) throw new Exception("Shelf layout failed at " + size + ": " + result);
-                File.AppendAllText(Path.Combine(Program.Data,"layout.txt"),result + Environment.NewLine);
-                using (var capture=File.Create(Path.Combine(Program.Data,"shelf-"+size.Width+".png")))
+                File.AppendAllText(Path.Combine(Program.Data,"layout.txt"),scene+" "+result + Environment.NewLine);
+                using (var capture=File.Create(Path.Combine(Program.Data,"shelf-"+scene+"-"+size.Width+".png")))
                     await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,capture);
+              }
             }
+            view.ZoomFactor=zoom;
             ClientSize = originalSize;
             await Task.Delay(400);
             await MeasureScroll(core);
+            await CheckSearch(core);
             if (store.Read()!=original) throw new Exception("Layout test changed the sample library");
+        }
+
+        private async Task CheckSearch(CoreWebView2 core)
+        {
+            await AssertScript(core,@"const q=document.querySelector('#query'),g=document.querySelector('#books');
+                const probe=probes.search={renders:0,count:g.children.length,title:g.querySelector('.name').title};
+                probe.observer=new MutationObserver(()=>{probe.renders++;probe.ms=Math.round(performance.now()-probe.start)});
+                probe.observer.observe(g,{childList:true});
+                q.dispatchEvent(new CompositionEvent('compositionstart'));
+                for (const value of ['shi','shi jian']){
+                    q.value=value;q.dispatchEvent(new InputEvent('input',{isComposing:true}));
+                }
+                return !!probe.title;","start IME probe");
+            await Task.Delay(230);
+            await AssertScript(core,@"const s=probes.search,q=document.querySelector('#query');
+                if (s.renders!==0)return false;
+                s.start=performance.now();q.value=s.title;q.dispatchEvent(new CompositionEvent('compositionend'));
+                for(let i=0;i<8;i++)q.dispatchEvent(new Event('input'));
+                return true;","commit IME probe");
+            await Until(core,"probes.search.renders>0","debounced search");
+            await Task.Delay(200);
+            await AssertScript(core,@"const s=probes.search,q=document.querySelector('#query'),g=document.querySelector('#books');
+                s.observer.disconnect();
+                s.matches=g.children.length;
+                if(s.renders!==1 || s.matches>=s.count || !g.querySelector('.name') || s.ms<115)return false;
+                q.focus();q.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+                return !q.value && g.children.length===s.count && document.activeElement!==q;","single render and Escape");
+            File.WriteAllText(Path.Combine(Program.Data,"search.txt"),await core.ExecuteScriptAsync(
+                "(({renders,ms,count,matches})=>({renders,ms,count,matches}))(probes.search)"));
         }
 
         // Record animation frame intervals during two round trips through the
@@ -163,6 +202,332 @@ namespace Yejian
             throw new TimeoutException("WebView2 did not produce scroll frames.");
         }
 
+        private WindowPreferences initialPreferences;
+        private Color initialCanvas;
+        private void CheckStartupColors(WindowPreferences saved)
+        {
+            if(Program.Data!=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"TestData"))
+                throw new Exception("Tests require an isolated TestData directory");
+            initialPreferences=saved;
+            initialCanvas=BackColor;
+            if(BackColor!=status.BackColor || BackColor!=view.DefaultBackgroundColor ||
+                Environment.GetEnvironmentVariable("WEBVIEW2_DEFAULT_BACKGROUND_COLOR")!=BackColor.ToArgb().ToString("X8") ||
+                status.ForeColor!=(SystemInformation.HighContrast?SystemColors.WindowText:captionText))
+                throw new Exception("Inconsistent startup surface");
+        }
+
+        private async Task InstallTestProbes(CoreWebView2 core)
+        {
+            await core.AddScriptToExecuteOnDocumentCreatedAsync(@"
+                window.probes={issues:[],receipts:[]};
+                addEventListener('error',e=>probes.issues.push(e.message||'resource error'),true);
+                addEventListener('unhandledrejection',e=>probes.issues.push(String(e.reason)));
+                addEventListener('securitypolicyviolation',e=>probes.issues.push(e.violatedDirective));
+                chrome.webview.addEventListener('message',e=>probes.receipts.push(e.data));");
+        }
+
+        private async Task Until(CoreWebView2 core,string condition,string step)
+        {
+            var deadline=DateTime.UtcNow.AddSeconds(7);
+            while(DateTime.UtcNow<deadline)
+            {
+                if(await core.ExecuteScriptAsync("Boolean("+condition+")")=="true") return;
+                await Task.Delay(50);
+            }
+            throw new Exception(step+" timed out: "+await core.ExecuteScriptAsync("JSON.stringify(probes)"));
+        }
+
+        private async Task CheckImages(CoreWebView2 core)
+        {
+#if PERSONAL
+            const int count=20, books=59;
+#else
+            const int count=19, books=48;
+#endif
+            if(images.Count!=count || !view.AllowExternalDrop || core.Settings.AreDefaultScriptDialogsEnabled)
+                throw new Exception("Manifest or WebView settings mismatch");
+            var app=System.Reflection.Assembly.GetExecutingAssembly();
+            string html;
+            using(var reader=new StreamReader(app.GetManifestResourceStream("Yejian.html"))) html=reader.ReadToEnd();
+            if(html.Length>500000 || html.Contains("data:image/webp;base64,") ||
+                images.Any(key=>!html.Contains(key+"?v="))) throw new Exception("Desktop HTML contains an invalid resource set");
+            var manifest=new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(images.ToArray());
+            await AssertScript(core,@"const keys="+manifest+@";
+                probes.startupImages=performance.getEntriesByType('resource').filter(r=>r.name.includes('.webp')).length;
+                probes.images=0;
+                for(const key of keys) {
+                    const img=new Image();
+                    img.src=key+'?probe='+Date.now();
+                    img.decode().then(()=>{if(img.naturalWidth)probes.images++});
+                }
+                return probes.startupImages<keys.length && !document.querySelector('script[src]');","lazy desktop HTML");
+            await Until(core,"probes.images==="+count,"decode packaged WebP");
+            if(images.Except(served).Any()) throw new Exception("A WebP was not served by the host");
+            if(!File.Exists(Path.Combine(Program.Data,"library.json")))
+                await AssertScript(core,"return document.querySelectorAll('article.book').length==="+books+";","edition catalog");
+            File.AppendAllText(Path.Combine(Program.Data,"resources.txt"),
+                "initial="+await core.ExecuteScriptAsync("probes.startupImages")+" decoded="+images.Count+
+                " htmlBytes="+System.Text.Encoding.UTF8.GetByteCount(html)+Environment.NewLine);
+        }
+
+        private async Task CheckWindow(bool existed)
+        {
+            var screens=Screen.AllScreens.Select(s=>s.WorkingArea).ToArray();
+            if(existed)
+            {
+                var p=initialPreferences;
+                if(p==null || p.theme!="dark" || p.captionColor!=Hex(captionColor) ||
+                   p.captionText!=Hex(captionText) || (!SystemInformation.HighContrast && initialCanvas!=captionColor))
+                    throw new Exception("Window theme cache not applied at startup");
+                var expected=p.VisibleBounds(screens,MinimumSize);
+                var actual=WindowState==FormWindowState.Maximized?RestoreBounds:Bounds;
+                if(!expected.IsEmpty && (expected!=actual || WindowState.ToString()!=p.WindowState))
+                    throw new Exception("Restored bounds mismatch "+expected+" / "+actual+" "+WindowState);
+            }
+            var prefs=new WindowPreferences { X=2550,Y=400,Width=1000,Height=820,WindowState="Maximized" };
+            var primary=new Rectangle(0,0,1920,1000);
+            var secondary=new Rectangle(1920,0,1600,900);
+            if(!prefs.VisibleBounds(new[]{primary},Size.Empty).IsEmpty ||
+               prefs.VisibleBounds(new[]{primary,secondary},Size.Empty)!=new Rectangle(2520,80,1000,820))
+                throw new Exception("Monitor removal or work-area clamp failed");
+            prefs.X=Int32.MinValue;
+            if(!prefs.VisibleBounds(new[]{primary},Size.Empty).IsEmpty) throw new Exception("Invalid saved coordinate");
+            WindowState=FormWindowState.Normal;
+            var before=Bounds;
+            WindowState=FormWindowState.Maximized;
+            SaveWindow();
+            var saved=WindowPreferences.Load(Program.Data);
+            if(saved==null || saved.WindowState!="Maximized" || new Rectangle(saved.X,saved.Y,saved.Width,saved.Height)!=before)
+                throw new Exception("Maximized normal bounds not saved");
+            WindowState=FormWindowState.Minimized;
+            var info=new System.Diagnostics.ProcessStartInfo(Application.ExecutablePath) {
+                UseShellExecute=false, CreateNoWindow=true, WindowStyle=System.Diagnostics.ProcessWindowStyle.Hidden
+            };
+            info.EnvironmentVariables["YEJIAN_WAKE_ONLY"]="1";
+            using(var child=System.Diagnostics.Process.Start(info))
+            {
+                var limit=DateTime.UtcNow.AddSeconds(6);
+                while((!child.HasExited || WindowState==FormWindowState.Minimized) && DateTime.UtcNow<limit)
+                    await Task.Delay(40);
+                if(!child.HasExited || child.ExitCode!=0 || WindowState==FormWindowState.Minimized)
+                    throw new Exception("Single-instance wake: exited="+child.HasExited+" code="+(child.HasExited?child.ExitCode:-1)+" state="+WindowState+" msg="+Program.ActivateId);
+            }
+            WindowState=FormWindowState.Normal;
+            Bounds=before;
+            File.AppendAllText(Path.Combine(Program.Data,"window-check.txt"),
+                "startup="+Hex(initialCanvas)+" cached="+(initialPreferences!=null)+" bounds="+Bounds+
+                " maximize/restore, wake, screen removal OK"+Environment.NewLine);
+        }
+
+        private async Task CheckTimer(CoreWebView2 core)
+        {
+            await AssertScript(core,@"const q=s=>document.querySelector(s);
+                q('dialog').close();q('[data-page=all]').click();
+                q('.resume [data-leaf=watch]').click();q('[data-leaf=minimize]').click();
+                return !q('dialog').open && !q('#timerPill').hidden;","timer start");
+            var title=(await core.ExecuteScriptAsync("document.querySelector('#timerPanel span').textContent")).Trim('"');
+            await Task.Delay(450);
+            if(!Text.StartsWith("页间 · 00:") || !Text.EndsWith(" · "+title)) throw new Exception("Clock title missing: "+Text);
+            if(Environment.GetEnvironmentVariable("YEJIAN_TEST_FRAMES")=="1") CaptureFrame("timer");
+            await AssertScript(core,@"document.querySelector('#timerToggle').click();
+                return !document.querySelector('dialog').open && document.querySelector('#timerToggle').textContent==='继续';","timer pause");
+            await Task.Delay(120);
+            if(Text!=IdleTitle) throw new Exception("Paused title not reset");
+            await AssertScript(core,@"document.querySelector('#timerToggle').click();return true;","timer resume");
+            await Task.Delay(120);
+            if(Text==IdleTitle) throw new Exception("Resumed title not restored");
+            await AssertScript(core,@"const q=s=>document.querySelector(s);
+                q('#timerPanel').click();q('[data-leaf=discardTimer]').click();q('#ok').click();
+                chrome.webview.postMessage('yejian-timer|87:99|Bad');
+                chrome.webview.postMessage('yejian-theme|dark|#x23456|#123456');
+                return q('#timerPill').hidden;","timer end");
+            await Task.Delay(120);
+            if(Text!=IdleTitle) throw new Exception("Timer end title");
+        }
+
+        private async Task CheckReceipts(CoreWebView2 core)
+        {
+            await Until(core,@"probes.receipts.at(-1)?.state==='saved' && document.querySelector('#toast button')?.textContent==='打开所在文件夹'","export success receipt");
+            if(lastReceipt!="saved" || !File.Exists(exportFile)) throw new Exception("Export path missing");
+            await AssertScript(core,@"const reply=probes.receipts.at(-1);
+                chrome.webview.postMessage('yejian-reveal|wrong');
+                return reply.type==='yejian-export' && /^[a-f0-9]{32}$/.test(reply.token) && Object.keys(reply).length===3;","opaque export receipt");
+            await Task.Delay(80);
+            if(revealedExport!=null) throw new Exception("Invalid reveal token accepted");
+            await AssertScript(core,"document.querySelector('#toast button').click();return true;","open folder action");
+            await Task.Delay(120);
+            if(revealedExport!=exportFile) throw new Exception("Reveal token not linked to export");
+            int exported=CompleteExports();
+            foreach(string next in new[]{"cancelled","failed"})
+            {
+                simulatedExport=next;
+                await AssertScript(core,"document.querySelector('#download').click();return true;","export "+next);
+                var label=next=="failed"?"导出失败":"已取消导出";
+                await Until(core,"probes.receipts.at(-1)?.state==='"+next+"' && document.querySelector('#toast').innerText.includes('"+label+"') && !document.querySelector('#toast button')","receipt "+next);
+                if(lastReceipt!=next || pending!=0 || CompleteExports()!=exported) throw new Exception("Unexpected exported file");
+            }
+            simulatedExport=null;
+        }
+
+        private async Task CheckSafety(CoreWebView2 core)
+        {
+            if(blockedRequests!=0) throw new Exception("Unexpected web requests: "+blockedRequests);
+            await AssertScript(core,@"if(probes.issues.length) throw Error(JSON.stringify(probes.issues));
+                return location.href==='https://yejian.local/' && !performance.getEntriesByType('resource')
+                    .some(r=>/^https?:/.test(r.name) && !r.name.startsWith(location.origin+'/'));","offline and error checks");
+        }
+
+        private static string Token(string message) { return message.Substring(0,message.IndexOf('\n')); }
+        private static string Body(string message) { return message.Substring(message.IndexOf('\n')+1); }
+
+        private static void CheckStorage()
+        {
+            var folder=Path.Combine(Program.Data,"Storage-"+Guid.NewGuid().ToString("N"));
+            var data=new LibraryStore(folder);
+            string path=Path.Combine(folder,"library.json");
+            string log=Path.Combine(folder,"error.log");
+            string json="{\"version\":4,\"books\":[{\"title\":\"PrivateTestName\", \"notes\":\"\\u1234\\n\\\"\"}],\"other\":[-1.2e+2,true,null,false]}";
+            if(data.Read()!="missing\n") throw new Exception("Missing file token");
+            string response=data.Write("missing",json,false);
+            string current=data.Read(), token=Token(current);
+            if(response!="ok:"+token || token.Length!=64 || Body(current)!=json) throw new Exception("Invalid store protocol");
+            foreach(string invalid in new[]{"","{}","[]","{\"books\":{},\"version\":4}","{\"books\":[1,],\"version\":4}",
+                "{\"version\":4,\"version\":3,\"books\":[]}","{\"version\":4,\"books\":[\"\\x23\"]}",json+"null",json+" \0",
+                json.Replace("4,","3,"),json.Substring(0,json.Length-1)})
+            {
+                if(data.Write(token,invalid,false).StartsWith("ok:") || data.Read()!=current)
+                    throw new Exception("Malformed envelope accepted");
+            }
+            // Same byte count, same timestamp, different contents.
+            var stamp=File.GetLastWriteTimeUtc(path);
+            var changed=json.Replace("PrivateTestName","PrivateTestMark");
+            File.WriteAllText(path,changed,new System.Text.UTF8Encoding(false));
+            File.SetLastWriteTimeUtc(path,stamp);
+            if(data.Write(token,json,false).StartsWith("ok:") || Body(data.Read())!=changed)
+                throw new Exception("Lost update not detected");
+            using(var denyReplace=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite))
+                if(data.Write(Token(data.Read()),json,false).StartsWith("ok:") || Body(data.Read())!=changed)
+                    throw new Exception("Failed save affected original");
+            if(Directory.GetFiles(folder,"*.tmp").Any()) throw new Exception("Abandoned temporary file");
+            int count=0;
+            using(var transient=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite))
+            {
+                LibraryStore.SaveFile(path,System.Text.Encoding.UTF8.GetBytes(json),true,()=>{
+                    if(++count==2) transient.Dispose();
+                });
+            }
+            if(count!=2 || data.Read()!=current) throw new Exception("Retry did not recover");
+            var message=File.ReadAllText(log);
+            if(message.Contains("PrivateTest") || message.Contains(folder) || !message.Contains("RevisionConflict") ||
+               !message.Contains("save IOException")) throw new Exception("Diagnostic output incorrect");
+            File.AppendAllText(log,new string('x',Diagnostics.RotateAt));
+            Diagnostics.Log(folder,"probe",new IOException("PrivateTestName "+path));
+            if(!File.Exists(log+".1") || File.ReadAllText(log).Contains("PrivateTest") ||
+                new FileInfo(log).Length>512) throw new Exception("Rotation or redaction failed");
+            File.WriteAllText(path,"");
+            if(Body(data.Read())!=" " || Token(data.Read())==Revision.Missing) throw new Exception("Empty file not distinguished");
+            var damaged=new byte[]{0xff,0xfc,0xfa,0x01};
+            File.WriteAllBytes(path,damaged);
+            if(Body(data.Read())!=" " || !data.Write(Token(data.Read()),json,true).StartsWith("ok:") ||
+                !Directory.GetFiles(Path.Combine(folder,"Backups"),"*-before-import.json").Any(f=>File.ReadAllBytes(f).SequenceEqual(damaged)))
+                throw new Exception("Damaged UTF-8 must remain recoverable byte for byte");
+            var large="{\"version\":4,\"books\":[{\"cover\":\""+new string('a',4*1024*1024)+"\"}]}";
+            if(!LibraryEnvelope.Valid(large)) throw new Exception("Large strings should not require deserialization");
+            var first=data.Write(Token(data.Read()),large,false);
+            var sw=System.Diagnostics.Stopwatch.StartNew();
+            var again=data.Write(first.Substring(3),large,false);
+            sw.Stop();
+            if(!first.StartsWith("ok:") || first!=again || first.Length!=67 || Body(data.Read())!=large)
+                throw new Exception("Unexpected revision or large snapshot content");
+            File.WriteAllText(Path.Combine(Program.Data,"storage.txt"),"4 MiB replace: "+sw.ElapsedMilliseconds+
+                " ms; 64-character revision. Retry, lock, redaction, rotation, damaged UTF-8 backup and retention verified.");
+            data.FinishWrites();
+            if(data.Write(first.Substring(3),json,false).StartsWith("ok:") || Body(data.Read())!=large)
+                throw new Exception("Accepted a write during shutdown");
+        }
+
+        // Drive the actual keyboard handler but intercept submit at the form, so
+        // this test never inserts an extra book or goal into the restart fixture.
+        private async Task CheckShortcuts(CoreWebView2 core)
+        {
+            await AssertScript(core,@"const q=s=>document.querySelector(s);
+                function check(selector){
+                    const f=q(selector);
+                    let submits=0;
+                    f.addEventListener('submit', e=>{e.preventDefault();e.stopImmediatePropagation();submits++;},true);
+                    for(const key of ['s','Enter']){
+                        const event=new KeyboardEvent('keydown',{key,ctrlKey:true,cancelable:true,bubbles:true});
+                        f.dispatchEvent(event);
+                        if(!event.defaultPrevented) throw Error('shortcut missed '+selector);
+                    }
+                    if(submits!==2) throw Error(selector+' submitted '+submits+' times');
+                    q('dialog').close();
+                }
+                q('[data-page=trail]').click();q('[data-part=year]').click();q('[data-leaf=goal]').click();
+                q('#goalCount').value=10;check('#goalForm');
+                q('[data-page=all]').click();q('#manage').click();q('[data-leaf=batch]').click();
+                const field=q('#batchText');
+                field.value='Shortcut probe';field.dispatchEvent(new Event('input'));check('#batchEntry');
+                q('[data-page=plan]').click();q('[data-do=template]').click();check('#template');
+                if(q('[data-do=weeks]')){q('[data-do=weeks]').click();check('#weekPlanner');}
+                q('[data-page=all]').click();
+                const sort=q('#sort');
+                sort.value='progress';sort.dispatchEvent(new Event('change'));
+                q('[data-filter=""1""]').click();
+                const select=q('[data-state]'), id=select.dataset.state;
+                select.value='2';select.dispatchEvent(new Event('change',{bubbles:true}));
+                if(document.activeElement===document.body || q('[data-state]') ||
+                   !q('#toast').textContent.includes('记为今天读完'))return false;
+                q('#toast button').click();
+                if(q('[data-state]').value!=='1' || document.activeElement.dataset.state!==id)return false;
+                q('[data-filter=""-1""]').click();
+                return q('#sort').value==='progress';","Ctrl+S / Ctrl+Enter, filter undo and focus");
+        }
+
+        private async Task DropLocal(CoreWebView2 core, string file, string target)
+        {
+            string json=await core.ExecuteScriptAsync("(()=>{const r=document.querySelector('"+target+
+                "').getBoundingClientRect();return [Math.round(r.left+r.width/2),Math.round(r.top+r.height/2)]})()");
+            var serializer=new System.Web.Script.Serialization.JavaScriptSerializer();
+            var point=serializer.Deserialize<int[]>(json);
+            foreach(var kind in new[]{"dragEnter","dragOver","drop"})
+            {
+                var request=new {type=kind,x=point[0],y=point[1],
+                    data=new {items=new string[0],files=new[]{file},dragOperationsMask=1}};
+                await core.CallDevToolsProtocolMethodAsync("Input.dispatchDragEvent",serializer.Serialize(request));
+            }
+        }
+
+        private async Task CheckDesktopDrops(CoreWebView2 core)
+        {
+            var current=store.Read();
+            var json=Directory.GetFiles(Program.Data,"export-*.json").First();
+            var image=Path.Combine(Program.Data,"probe.png");
+            using(var bitmap=new Bitmap(32,48)) bitmap.Save(image,System.Drawing.Imaging.ImageFormat.Png);
+            await AssertScript(core,@"const q=s=>document.querySelector(s);
+                q('dialog').close();
+                q('[data-page=all]').click();
+                q('article .art').click();q('dialog [data-do=edit]').click();
+                return !!q('#upload');","cover target");
+            await Task.Delay(340);
+            await DropLocal(core,image,"#upload");
+            await Until(core,"document.querySelector('#editor').dataset.coverChanged==='true'","dropped cover");
+            await AssertScript(core,@"const q=s=>document.querySelector(s);
+                q('#close').click();if(!q('#question'))return false;
+                q('#stay').click();
+                return q('#editor').dataset.coverChanged==='true';","guard dropped image");
+            await AssertScript(core,"document.querySelector('#close').click();document.querySelector('#proceed').click();return true;","discard dropped cover");
+            await DropLocal(core,json,"#heading");
+            await Until(core,"document.querySelector('dialog').open && document.querySelector('#modalTitle').textContent==='恢复备份'","dropped backup preview");
+            await AssertScript(core,"document.querySelector('#cancel').click();return !document.querySelector('dialog').open;","cancel preview");
+            var other=Path.Combine(Program.Data,"ignored.html");
+            File.WriteAllText(other,"<title>ignored</title>");
+            await DropLocal(core,other,"#heading");
+            await Until(core,"document.querySelector('#toast').textContent.includes('封面区域')","reject unknown drop");
+            if(core.Source!=Origin || current!=store.Read()) throw new Exception("Dropped file triggered navigation or a write");
+            File.AppendAllText(Path.Combine(Program.Data,"drop.txt"),"WebView2 file drop: PNG, dirty guard, JSON preview, HTML rejected, no write."+Environment.NewLine);
+        }
+
         private async Task Exercise(CoreWebView2 core)
         {
             bool existed=File.Exists(Path.Combine(Program.Data,"library.json"));
@@ -171,9 +536,12 @@ namespace Yejian
             if (Environment.GetEnvironmentVariable("YEJIAN_TEST_SHELF") == "1")
             {
                 await CheckShelf(core);
+                await CheckSafety(core);
                 Close();
                 return;
             }
+            await CheckWindow(existed);
+            await CheckImages(core);
             using(var capture=File.Create(Path.Combine(Program.Data,existed?"return.png":"welcome.png")))
                 await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,capture);
             var originalLibrary=store.Read();
@@ -189,9 +557,11 @@ namespace Yejian
             else
             {
                 await AssertScript(core,@"const q = s=>document.querySelector(s);
-                    if(document.documentElement.dataset.banner!=='compact' || document.documentElement.dataset.scene!=='winter-night') return false;
+                    if(document.documentElement.dataset.banner!=='compact' || document.documentElement.dataset.scene!=='winter-night' || q('#sort').value!=='progress') return false;
                     q('#settings').click();
-                    if(!q('#compactSetting').checked || !q('#download') || !q('#restore') || !q('[data-leaf=snapshots]')) return false;
+                    if(!q('#compactSetting').checked || q('#download') || q('#restore') || !q('[data-leaf=snapshots]')) return false;
+                    q('[data-leaf=snapshots]').click();q('[data-snapshot]').click();q('#cancel').click();
+                    q('[data-leaf=settings]').click();if(!q('#compactSetting')) return false;
                     q('#compactSetting').click();q('#close').click();
                     return document.documentElement.dataset.banner==='full' && q('.jacketBadge').textContent==='37%';","reopen preferences");
                 await CheckAppearance(core,"winter-day");
@@ -235,6 +605,7 @@ namespace Yejian
                 using(var img=Image.FromFile(Directory.GetFiles(Program.Data,"export-*.png").Last()))
                     if(img.Width!=1080||img.Height!=1440) throw new Exception("Invalid card");
             }
+            await CheckTimer(core);
             int oldFiles = CompleteExports();
             await AssertScript(core,@"const q=s=>document.querySelector(s);
                 q('dialog').close();q('[data-page=trail]').click();q('[data-part=shelf]').click();
@@ -243,6 +614,7 @@ namespace Yejian
             var until=DateTime.UtcNow.AddSeconds(12);
             while (DateTime.UtcNow<until && (pending>0 || CompleteExports()<=oldFiles)) await Task.Delay(150);
             if(pending>0 || CompleteExports()<=oldFiles)throw new Exception("Backup download not complete");
+            await CheckReceipts(core);
             if (!existed)
             {
                 await AssertScript(core,@"const q=s=>document.querySelector(s);
@@ -255,13 +627,29 @@ namespace Yejian
                 if (!Directory.EnumerateFiles(Path.Combine(Program.Data,"Backups"),"*-before-import.json").Any())
                     throw new Exception("No backup before restore");
             }
+            if(Environment.GetEnvironmentVariable("YEJIAN_TEST_DROP")=="1") await CheckDesktopDrops(core);
+            // Reload validation may reorder object keys. Compare every field and
+            // list position, not the order of object members in JSON.stringify.
+            const string canonical=@"(()=>{
+                const raw=window.yejianDesktop.Read();
+                const data=JSON.parse(raw.slice(raw.indexOf('\n')+1));
+                return JSON.stringify(data,(_,v)=>v && typeof v==='object' && !Array.isArray(v)
+                    ? Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])) : v);
+            })()";
+            var beforeUndo=await core.ExecuteScriptAsync(canonical);
+            await CheckShortcuts(core);
+            if(beforeUndo=="null" || await core.ExecuteScriptAsync(canonical)!=beforeUndo)
+                throw new Exception("Undo did not restore the original data");
             var original=store.Read();
-            if (store.Write("stale",original,false)=="ok")throw new Exception("Stale write accepted");
-            if (store.Write(original,"{}",true)=="ok" || store.Read()!=original)throw new Exception("Invalid write accepted");
+            if (store.Write("stale",Body(original),false).StartsWith("ok:"))throw new Exception("Stale write accepted");
+            if (store.Write(Token(original),"{}",true).StartsWith("ok:") || store.Read()!=original)throw new Exception("Invalid write accepted");
             if (store.Snapshots().Contains("unknown.json"))throw new Exception("Unexpected backup");
-            if (!existed) CheckBackupRetention();
+            if (!existed) { CheckStorage(); CheckBackupRetention(); }
             if (store.Export("test.exe","eA==") || store.Export("页间/unknown.json","eA=="))throw new Exception("Unsupported export accepted");
-            File.AppendAllText(Path.Combine(Program.Data,"verified.txt"),(existed?"Reopen":"Initial save")+" OK. Shelf, records, local backups and file export." + Environment.NewLine);
+            await CheckSafety(core);
+            if(!existed) WindowState=FormWindowState.Maximized;
+            File.AppendAllText(Path.Combine(Program.Data,"verified.txt"),(existed?"Reopen":"Initial save")+
+                " OK. v4, revision, shelf, records, backups, export receipts, window, wake, shortcuts, undo, theme, timer, "+images.Count+" images, zero external requests." + Environment.NewLine);
             Close();
         }
 
@@ -279,13 +667,13 @@ namespace Yejian
                 File.SetLastWriteTimeUtc(old,new DateTime(2000,1,i,0,0,0,DateTimeKind.Utc));
             }
             const string json="{\"version\":4,\"books\":[]}";
-            if(sample.Write("",json,false)!="ok" || sample.Write(json,json,true)!="ok")
+            if(!sample.Write("missing",json,false).StartsWith("ok:") || !sample.Write(Token(sample.Read()),json,true).StartsWith("ok:"))
                 throw new Exception("Could not test automatic backups");
             if(Directory.GetFiles(directory,"*.json").Length!=31 || !File.Exists(Path.Combine(directory,"unknown.json"))
                 || sample.Snapshots().Contains("2000-01-02-daily") || sample.Snapshots().Contains("unknown.json"))
                 throw new Exception("Invalid automatic backup retention");
             File.WriteAllText(Path.Combine(folder,"library.json"),"damaged");
-            if(sample.Write("damaged",json,true)!="ok" || sample.Read()!=json ||
+            if(!sample.Write(Token(sample.Read()),json,true).StartsWith("ok:") || Body(sample.Read())!=json ||
                 !Directory.GetFiles(directory,"*-before-import.json").Any(f=>File.ReadAllText(f)=="damaged"))
                 throw new Exception("Recovery of an unreadable library failed");
         }

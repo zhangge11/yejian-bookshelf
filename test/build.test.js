@@ -11,6 +11,22 @@ test('offline build contains the source scripts, images and license', () => {
   execFileSync(process.execPath, [join(root, 'scripts/build.mjs')]);
   const html = readFileSync(join(root, 'dist/yejian.html'), 'utf8');
   assert.match(html, /MIT License/);
+  assert.match(html, /Content-Security-Policy/);
+  assert.match(html, /connect-src 'none'/);
+  const desktop = readFileSync(join(root, 'dist/desktop/yejian.html'), 'utf8');
+  const manifestImages = readFileSync(join(root, 'dist/desktop/images.txt'), 'utf8')
+    .trim()
+    .split(/\r?\n/);
+  assert.equal(new Set(manifestImages).size, 19);
+  assert.ok(Buffer.byteLength(desktop) < 500000);
+  assert.doesNotMatch(desktop, /data:image\/webp;base64,/);
+  const { createHash } = require('node:crypto');
+  for (const item of manifestImages) {
+    const content = readFileSync(join(root, 'assets', item));
+    const digest = createHash('sha256').update(content).digest('hex').slice(0, 16);
+    assert.ok(desktop.includes('assets/' + item + '?v=' + digest));
+    assert.deepEqual(readFileSync(join(root, 'dist/desktop/assets', item)), content);
+  }
   assert.doesNotMatch(html, /<script\s+src=|<link\s+rel="stylesheet"|@import/);
   const scripts = Array.from(html.matchAll(/<script>([\s\S]*?)<\/script>/g), (match) => match[1]);
   const manifest = readFileSync(join(root, 'index.html'), 'utf8');

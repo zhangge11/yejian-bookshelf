@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -15,7 +14,7 @@ namespace Yejian
     public interface ILibraryStore
     {
         [DispId(1)] string Read();
-        [DispId(2)] string Write(string expected, string json, bool replacing);
+        [DispId(2)] string Write(string expectedRevision, string json, bool replacing);
         [DispId(3)] string Snapshots();
         [DispId(4)] string Snapshot(string id);
         [DispId(5)] void OpenFolder();
@@ -29,6 +28,13 @@ namespace Yejian
         private readonly string current;
         private readonly string backups;
         private readonly object gate = new object();
+        private bool closing;
+
+        // Wait for any in-flight COM save before the WebView and its host exit.
+        internal void FinishWrites()
+        {
+            lock(gate) closing=true;
+        }
         private static readonly UTF8Encoding Utf8 = new UTF8Encoding(false, true);
         private static readonly Regex BackupName = new Regex(@"^\d{4}-\d\d-\d\d-(daily|\d{6}-\d{3}-before-import)\.json$", RegexOptions.CultureInvariant);
 
@@ -43,18 +49,29 @@ namespace Yejian
             Directory.CreateDirectory(backups);
         }
 
-        private static JavaScriptSerializer Serializer()
-        {
-            return new JavaScriptSerializer { MaxJsonLength = 128 * 1024 * 1024, RecursionLimit = 64 };
-        }
-
+        // One read returns both the exact-byte revision and the payload. No copy of
+        // the old JSON has to cross the COM bridge on subsequent writes.
         public string Read()
         {
             lock (gate)
             {
-                if (!File.Exists(current)) return "";
-                string raw = File.ReadAllText(current, Utf8);
-                return raw.Length == 0 ? " " : raw;
+                try
+                {
+                    byte[] bytes=File.ReadAllBytes(current);
+                    int offset=bytes.Length>=3 && bytes[0]==0xef && bytes[1]==0xbb && bytes[2]==0xbf ? 3 : 0;
+                    string raw;
+                    try { raw=Utf8.GetString(bytes,offset,bytes.Length-offset); }
+                    catch(DecoderFallbackException ex)
+                    {
+                        // Lock normal editing but keep the exact revision available for
+                        // an explicit restore. The original bytes are backed up verbatim.
+                        Diagnostics.Log(root,"read-encoding",ex);
+                        raw=" ";
+                    }
+                    return Revision.Digest(bytes)+"\n"+(raw.Length==0 ? " " : raw);
+                }
+                catch(FileNotFoundException) { return Revision.Missing+"\n"; }
+                catch(Exception ex) { Diagnostics.Log(root,"read",ex); throw; }
             }
         }
 
@@ -69,7 +86,7 @@ namespace Yejian
         {
             lock (gate)
             {
-                return Serializer().Serialize(SavedFiles().Select(f => new
+                return new JavaScriptSerializer().Serialize(SavedFiles().Select(f => new
                 {
                     id = f.Name,
                     label = f.LastWriteTime.ToString("yyyy.MM.dd HH:mm:ss") +
@@ -90,56 +107,118 @@ namespace Yejian
 
         // Writes go to a private temporary file on the same volume. Keep the old copy
         // until the new data has been flushed and the backup operation has succeeded.
-        internal static void SaveFile(string target, byte[] bytes, bool replace)
+        internal static void SaveFile(string target, byte[] bytes, bool replace, Action beforeCommit=null)
         {
             string temp = target + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            bool created=false;
             try
             {
-                using (FileStream file = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                using (var file = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
+                    created=true;
                     file.Write(bytes, 0, bytes.Length);
                     file.Flush(true);
                 }
-                if (replace) File.Replace(temp, target, null);
-                else File.Move(temp, target);
+                for(int attempt=0;;attempt++)
+                {
+                    try
+                    {
+                        if(beforeCommit!=null) beforeCommit();
+                        if(replace) File.Replace(temp,target,null);
+                        else File.Move(temp,target);
+                        created=false;
+                        return;
+                    }
+                    catch(RevisionConflict) { throw; }
+                    catch(IOException) { if(attempt>=2) throw; }
+                    catch(UnauthorizedAccessException) { if(attempt>=2) throw; }
+                    System.Threading.Thread.Sleep(35 << attempt);
+                }
             }
             finally
             {
-                if (File.Exists(temp)) File.Delete(temp);
+                if(created && File.Exists(temp)) File.Delete(temp);
             }
         }
 
-        public string Write(string expected, string json, bool replacing)
+        private void CheckAndBackup(string expectedRevision, string backup)
+        {
+            if(expectedRevision==Revision.Missing)
+            {
+                if(File.Exists(current)) throw new RevisionConflict();
+                return;
+            }
+            // Re-check on each retry, immediately before publishing the replacement.
+            try
+            {
+                using(var input=new FileStream(current,FileMode.Open,FileAccess.Read,FileShare.Read,65536,FileOptions.SequentialScan))
+                {
+                    if(Revision.Digest(input)!=expectedRevision) throw new RevisionConflict();
+                    if(backup==null) return;
+                    input.Position=0;
+                    using(var reader=new BinaryReader(input))
+                    {
+                        var bytes=reader.ReadBytes(checked((int)input.Length));
+                        if(bytes.LongLength!=input.Length) throw new EndOfStreamException();
+                        Directory.CreateDirectory(backups);
+                        SaveFile(backup,bytes,false);
+                    }
+                }
+            }
+            catch(FileNotFoundException) { throw new RevisionConflict(); }
+        }
+
+        // Synchronous and serialized. Success means the new bytes have been flushed
+        // and the atomic move/replace has finished, even if retention later fails.
+        public string Write(string expectedRevision, string json, bool replacing)
         {
             lock (gate)
             {
+                if(closing) return "窗口正在关闭，未写入书单。";
+                string operation=replacing ? "restore" : "save";
                 try
                 {
-                    var data = Serializer().DeserializeObject(json) as Dictionary<string,object>;
-                    if (data == null || !data.ContainsKey("books") || !(data["books"] is object[]) ||
-                        !data.ContainsKey("version") || !Object.Equals(data["version"], 4))
+                    if (!LibraryEnvelope.Valid(json))
+                    {
+                        Diagnostics.Log(root,operation,new InvalidDataException());
                         return "数据格式异常，未写入书单。";
-                    var before = Read();
-                    if (expected != before) return "数据文件在另一处更新过。请重新打开页间，避免覆盖新记录。";
-                    var now = DateTime.Now;
-                    if (File.Exists(current))
-                    {
-                        Directory.CreateDirectory(backups);
-                        string name = replacing ? now.ToString("yyyy-MM-dd-HHmmss-fff") + "-before-import.json" : now.ToString("yyyy-MM-dd") + "-daily.json";
-                        string file = Path.Combine(backups, name);
-                        if (replacing || !File.Exists(file)) SaveFile(file, Utf8.GetBytes(before), false);
                     }
-                    SaveFile(current, Utf8.GetBytes(json), File.Exists(current));
-                    try
+                    var bytes=Utf8.GetBytes(json);
+                    var result="ok:"+Revision.Digest(bytes);
+                    var now=DateTime.Now;
+                    string backup=null;
+                    if(expectedRevision!=Revision.Missing)
                     {
-                        foreach (var old in SavedFiles().Skip(30)) old.Delete();
+                        if(replacing)
+                        {
+                            do
+                            {
+                                backup=Path.Combine(backups,now.ToString("yyyy-MM-dd-HHmmss-fff")+"-before-import.json");
+                                now=now.AddMilliseconds(1);
+                            } while(File.Exists(backup));
+                        }
+                        else
+                        {
+                            string daily=Path.Combine(backups,now.ToString("yyyy-MM-dd")+"-daily.json");
+                            if(!File.Exists(daily)) backup=daily;
+                        }
                     }
-                    catch (IOException) {}
-                    catch (UnauthorizedAccessException) {}
-                    return "ok";
+                    SaveFile(current,bytes,expectedRevision!=Revision.Missing,()=>{
+                        CheckAndBackup(expectedRevision,backup);
+                        backup=null;
+                    });
+                    try { foreach (var old in SavedFiles().Skip(30)) old.Delete(); }
+                    catch(Exception ex) { Diagnostics.Log(root,"retention",ex); }
+                    return result;
                 }
-                catch (Exception)
+                catch (RevisionConflict ex)
                 {
+                    Diagnostics.Log(root,operation,ex);
+                    return "数据文件在另一处更新过。请重新打开页间，避免覆盖新记录。";
+                }
+                catch (Exception ex)
+                {
+                    Diagnostics.Log(root,operation,ex);
                     return "本次更改未保存。请检查磁盘空间、数据文件权限和自动备份目录。";
                 }
             }
@@ -151,7 +230,7 @@ namespace Yejian
                 name.Length>160 || base64.Length>180000000 || name.IndexOfAny(Path.GetInvalidFileNameChars())>=0 ||
                 !Regex.IsMatch(name, @"^页间.*\.(json|csv|md|ics|png)$",RegexOptions.CultureInvariant)) return false;
             try { export(name,Convert.FromBase64String(base64)); return true; }
-            catch (Exception) { return false; }
+            catch (Exception ex) { Diagnostics.Log(root,"export-queue",ex); return false; }
         }
 
         public void OpenFolder()

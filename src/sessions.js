@@ -29,7 +29,23 @@ function createSessions(api) {
   let running = null;
   let pulse = 0;
   let timerBook = null;
-  const pill = $('#timerPill');
+  const pill = $('#timerPill'),
+    panel = $('#timerPanel'),
+    toggle = $('#timerToggle');
+  let previousTitle;
+  function syncTitle(text) {
+    if (!api.desktop || !window.chrome?.webview) return;
+    const message = Interaction.timerMessage(
+      !!running?.start,
+      text,
+      running && find(running.book)?.title,
+    );
+    if (message === previousTitle) return;
+    try {
+      window.chrome.webview.postMessage(message);
+      previousTitle = message;
+    } catch {}
+  }
 
   function readTimer() {
     try {
@@ -49,6 +65,7 @@ function createSessions(api) {
   function tick() {
     if (!running) return;
     const text = R.clock(timerElapsed(running));
+    syncTitle(text);
     for (const target of all('[data-elapsed]'))
       if (target.textContent !== text) target.textContent = text;
   }
@@ -62,30 +79,32 @@ function createSessions(api) {
       timerBook = active;
       pill.dispatchEvent(new CustomEvent('timerchange', { detail: { previous, active } }));
     }
-    pill.innerHTML = running
+    panel.innerHTML = running
       ? mark('watch') +
         '<span class="ellipsis">' +
         esc(b?.title || '阅读计时') +
-        '</span><time data-elapsed></time>' +
-        (!running.start ? '已暂停' : '')
+        '</span><time data-elapsed></time>'
       : '';
+    toggle.textContent = running?.start ? '暂停' : '继续';
+    toggle.setAttribute('aria-label', toggle.textContent + '计时');
+    panel.title = running?.start ? '打开阅读计时' : '计时已暂停，打开面板';
     if (running) {
       tick();
       if (running.start) pulse = setInterval(tick, 500);
-    }
+    } else syncTitle('');
   }
   function storeTimer(next) {
     if (JSON.stringify(readTimer()) !== JSON.stringify(running)) {
       running = readTimer();
       refreshTimer();
-      alert('另一页已更改计时，请重新打开计时器。');
+      toast('另一页已更改计时，请重新打开计时器。');
       return false;
     }
     try {
       if (next) localStorage.setItem(timerKey, JSON.stringify(next));
       else localStorage.removeItem(timerKey);
     } catch {
-      alert('浏览器无法保存计时，请使用手动记录。');
+      toast('浏览器无法保存计时，请使用手动记录。');
       return false;
     }
     running = next;
@@ -109,7 +128,8 @@ function createSessions(api) {
     }
   });
   document.addEventListener('visibilitychange', tick);
-  pill.onclick = () => showClock();
+  panel.onclick = () => showClock();
+  toggle.onclick = () => togglePause();
 
   function showClock(other = false) {
     if (!running) return;
@@ -146,10 +166,13 @@ function createSessions(api) {
     if (!storeTimer({ book: b.id, id: uid(), day: localDay(), ms: 0, start: Date.now() })) return;
     showClock();
   };
+  function togglePause() {
+    return (
+      running && storeTimer(running.start ? paused(running) : { ...running, start: Date.now() })
+    );
+  }
   actions.pause = () => {
-    if (!running) return;
-    if (storeTimer(running.start ? paused(running) : { ...running, start: Date.now() }))
-      showClock();
+    if (togglePause()) showClock();
   };
   actions.stop = () => {
     if (!running || !storeTimer(paused(running))) return;
