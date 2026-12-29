@@ -194,11 +194,14 @@
   page = books.some((b) => b.shelf) ? 'all' : 'rec';
   sort.value = ordering.read(page);
   const find = (id) => books.find((b) => b.id === id);
-  function saveSet(next, msg, undoable = false, settings = extras, replacing = false) {
-    const prev = { books, extras };
+  function saveSet(next, msg, undoable = false, settings = extras, replacing = false, focus) {
+    const prev = { books, extras, focus };
     if (!commit(next, settings, replacing)) return false;
     dialog.close();
     render();
+    // Opening a detail dialog clears the current notice. Mount it first, then
+    // keep the same return path for undo so the restored view stays current.
+    focus?.();
     toast(msg, undoable ? prev : null);
     return true;
   }
@@ -415,8 +418,9 @@
   }
 
   // Book cards, filters, forms and navigation
-  async function compress(file) {
-    if (!(await Interaction.acceptFile(file, 'image'))) throw Error('不支持的图片');
+  async function compress(file, pasted) {
+    if (!(await Interaction.acceptFile(file, pasted ? 'pasted-image' : 'image')))
+      throw Error('不支持的图片');
     const image = await createImageBitmap(file);
     try {
       const canvas = document.createElement('canvas');
@@ -974,8 +978,16 @@
   }
 
   function detail(b) {
-    const block = (s, v) =>
-      v ? '<div class="detail"><h3>' + esc(s) + '</h3>' + esc(v) + '</div>' : '';
+    const block = (s, v, id = '') =>
+      v
+        ? '<div class="detail"' +
+          (id ? ' id="' + id + '"' : '') +
+          '><h3>' +
+          esc(s) +
+          '</h3>' +
+          esc(v) +
+          '</div>'
+        : '';
     modal(
       '书籍详情',
       '<div class="info">' +
@@ -994,7 +1006,7 @@
         reader.detailSection(b) +
         journalPanel(b) +
         block('推荐理由' + (b.source ? ' · ' + b.source : ''), b.reason) +
-        block('阅读笔记', b.notes) +
+        block('阅读笔记', b.notes, 'notesSection') +
         (b.plan ? block('阅读计划', b.plan.start + ' 至 ' + b.plan.end + '\n' + b.plan.goal) : '') +
         reader.button(
           'bookNote',
@@ -1246,7 +1258,7 @@
       ok.disabled = true;
       form.dataset.loadingCover = 'true';
       try {
-        const result = await compress(source);
+        const result = await compress(source, pasted);
         if (current !== request || !form.isConnected || !dialog.open) return;
         image = result;
         form.dataset.coverChanged = String(image !== b.cover);
@@ -1578,9 +1590,7 @@
     if (!dialog.open || $('#question') || e.defaultPrevented) return;
     const upload = dialog.querySelector('#editor #upload');
     if (!upload || !e.clipboardData) return;
-    const file = Array.from(e.clipboardData.files).find(
-      (f) => /^image\/(?:png|jpe?g|webp)$/i.test(f.type) || /\.(png|jpe?g|webp)$/i.test(f.name),
-    );
+    const file = Interaction.pastedImage(e.clipboardData);
     if (!file) return; // Normal text and HTML paste are left to the active field.
     e.preventDefault();
     upload.dispatchEvent(new CustomEvent('coverpaste', { detail: file }));

@@ -157,6 +157,7 @@ function createStorage(api) {
             '备份并覆盖',
             () => change(mode),
             true,
+            '取消',
           );
         else if (mode === 'new')
           ask(
@@ -164,6 +165,8 @@ function createStorage(api) {
             '原目录的书库仍然保留。恢复连接后，可在设置中重新选择该目录。',
             '新建书库',
             () => change(mode),
+            false,
+            '取消',
           );
         else change(mode);
       };

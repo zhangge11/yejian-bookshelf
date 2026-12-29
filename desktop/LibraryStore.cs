@@ -17,12 +17,13 @@ namespace Yejian
         [DispId(2)] string Write(string expectedRevision, string json, bool replacing);
         [DispId(3)] string Snapshots();
         [DispId(4)] string Snapshot(string id);
-        [DispId(5)] void OpenFolder();
+        [DispId(5)] bool OpenFolder();
         [DispId(6)] bool Export(string name, string base64);
         [DispId(7)] bool CopyPng(string base64);
         [DispId(8)] string StorageInfo();
         [DispId(9)] string InspectLocation(string ticket);
         [DispId(10)] string SwitchLocation(string ticket, string mode, string expectedRevision, string seed);
+        [DispId(11)] bool OpenBackupFolder();
     }
 
     [ComVisible(true), ClassInterface(ClassInterfaceType.None), ComDefaultInterface(typeof(ILibraryStore))]
@@ -82,7 +83,10 @@ namespace Yejian
         {
             lock (gate)
             {
-                return new JavaScriptSerializer().Serialize(SavedFiles().Select(f => new
+                FileInfo[] files;
+                try { files=SavedFiles(); }
+                catch (DirectoryNotFoundException) { return "[]"; }
+                return new JavaScriptSerializer().Serialize(files.Select(f => new
                 {
                     id = f.Name,
                     label = f.LastWriteTime.ToString("yyyy.MM.dd HH:mm:ss") +
@@ -230,10 +234,37 @@ namespace Yejian
             catch (Exception ex) { Diagnostics.Log(root,"export-queue",ex); return false; }
         }
 
-        public void OpenFolder()
+        public bool OpenFolder() { return RevealDirectory(false); }
+        public bool OpenBackupFolder() { return RevealDirectory(true); }
+
+#if TEST
+        internal string LastOpenedFolder;
+#endif
+        private bool RevealDirectory(bool localBackup)
         {
-            if(!locationProblem && Directory.Exists(active))
-                Process.Start(new ProcessStartInfo { FileName = active, UseShellExecute = true, Verb = "open" });
+            string folder;
+            lock (gate)
+            {
+                if (closing || (!localBackup && locationProblem)) return false;
+                folder = localBackup ? backups : active;
+            }
+            try
+            {
+                if (localBackup) Directory.CreateDirectory(folder);
+                if (!Directory.Exists(folder)) return false;
+#if TEST
+                // Assert the shell target without opening Explorer on the user's desktop.
+                LastOpenedFolder = folder;
+#else
+                using (Process.Start(new ProcessStartInfo { FileName = folder, UseShellExecute = true, Verb = "open" })) { }
+#endif
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Diagnostics.Log(root,localBackup ? "open-backups" : "open-folder",ex);
+                return false;
+            }
         }
     }
 }

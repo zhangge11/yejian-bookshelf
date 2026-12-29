@@ -237,11 +237,11 @@ function createOrganizer(api) {
       '导入划线笔记',
       '<form id="clippingForm">' +
         '<p class="smallHint">粘贴微信读书笔记，或拖入 Kindle My Clippings.txt、Markdown 文件。只在本机解析。</p>' +
-        '<label class="group">划线内容<textarea id="clipText" class="field" rows="5" maxlength="8388608" placeholder="《书名》&#10;第一章&#10;◆ 划线原文&#10;想法：我的批注"></textarea></label>' +
+        '<div class="clipSource"><label class="group">划线内容<textarea id="clipText" class="field" rows="5" maxlength="8388608" placeholder="《书名》&#10;第一章&#10;◆ 划线原文&#10;想法：我的批注"></textarea></label>' +
         '<div class="row modeOptions"><button class="lineBtn" type="button" id="pickClips">' +
         mark('folder', 16) +
         '选择文件</button>' +
-        '<input hidden id="clipFile" type="file" accept=".txt,.md"><span class="smallHint" id="clipFileName">TXT / MD · 最大 8 MB</span></div>' +
+        '<input hidden id="clipFile" type="file" accept=".txt,.md"><span class="smallHint" id="clipFileName">TXT / MD · 最大 8 MB</span></div></div>' +
         '<label class="group">未标书名的笔记归入<input id="clipTitle" class="field" maxlength="300" list="clipNames" value="' +
         esc(book?.title) +
         '" placeholder="输入书名，或选择已有书籍"></label>' +
@@ -250,7 +250,12 @@ function createOrganizer(api) {
           .map((b) => '<option value="' + esc(b.title) + '"></option>')
           .join('') +
         '</datalist>' +
-        '<p id="clipSummary" role="status" class="smallHint"></p><div id="clipBooks"></div>' +
+        '<p id="clipSummary" role="status" class="smallHint"></p>' +
+        '<div id="clipChoices" hidden><span id="clipSelection"></span>' +
+        '<button type="button" class="textBtn" id="clipSelectAll">全选</button>' +
+        '<button type="button" class="textBtn" id="clipClear">清空选择</button>' +
+        '<button type="button" class="textBtn" id="clipMatched">跳过未匹配书籍</button></div>' +
+        '<div id="clipBooks" role="group" aria-label="选择要导入的书籍"></div>' +
         '<div class="foot">' +
         button(book ? 'detail' : 'manage', book, '取消', 'plain') +
         '<button class="primary" disabled id="clipSave">确认导入</button></div></form>',
@@ -262,47 +267,99 @@ function createOrganizer(api) {
     const ok = $('#clipSave'),
       hint = $('#clipSummary'),
       list = $('#clipBooks'),
+      choices = $('#clipChoices'),
+      selection = $('#clipSelection'),
+      skipNew = $('#clipMatched'),
+      omitted = new Set(),
       filename = $('#clipFileName');
     let job = 0,
+      parsed,
+      selected,
       loading = false,
       pending;
-    function preview() {
+    function summarize() {
+      selected = Clippings.select(parsed, (g) => !omitted.has(g.key));
+      const { format, groups, count, duplicates, skipped, missing, fresh } = selected;
+      selection.textContent = '已选 ' + groups.length + ' / ' + parsed.groups.length + ' 本';
+      choices.hidden = !parsed.groups.length;
+      skipNew.disabled = !fresh;
+      hint.textContent =
+        format +
+        ' · 可导入 ' +
+        count +
+        ' 条 · 跳过重复 ' +
+        duplicates +
+        ' 条' +
+        (skipped ? ' · 未识别 ' + skipped + ' 条' : '') +
+        (missing
+          ? ' · 还有 ' + missing + ' 条缺少书名，请填写归属。'
+          : !parsed.groups.length
+            ? '。请检查书名与划线格式。'
+            : !groups.length
+              ? '。请勾选要导入的书籍。'
+              : '。匹配 ' + (groups.length - fresh) + ' 本，新建 ' + fresh + ' 本。');
+      ok.disabled = loading || !count || !!missing;
+    }
+    function groupLabel(group, checked) {
+      if (!checked) return group.old ? '已跳过' : '未匹配，已跳过';
+      return group.old ? '沿用已有书籍' : '新建并加入书架';
+    }
+    function setChecked(box, checked) {
+      const group = parsed.groups[box.dataset.clipGroup];
+      box.checked = checked;
+      box.nextElementSibling.querySelector('span').textContent = groupLabel(group, checked);
+      if (checked) omitted.delete(group.key);
+      else omitted.add(group.key);
+    }
+    list.onchange = (event) => {
+      if (!event.target.matches('[data-clip-group]')) return;
+      setChecked(event.target, event.target.checked);
+      summarize();
+    };
+    function chooseAll(checked, onlyNew = false) {
+      for (const box of list.querySelectorAll('[data-clip-group]')) {
+        if (!onlyNew || !parsed.groups[box.dataset.clipGroup].old) setChecked(box, checked);
+      }
+      summarize();
+    }
+    $('#clipSelectAll').onclick = () => chooseAll(true);
+    $('#clipClear').onclick = () => chooseAll(false);
+    skipNew.onclick = () => chooseAll(false, true);
+    function invalidate() {
       clearTimeout(pending);
-      ok.disabled = true;
+      parsed = selected = null;
+      choices.hidden = ok.disabled = true;
       list.replaceChildren();
+      hint.textContent = '正在生成预览…';
+    }
+    function preview() {
+      invalidate();
       if (loading) return;
+      delete form.dataset.preview;
       if (!input.value.trim()) {
+        omitted.clear();
         hint.textContent = '预览后再确认，同一位置的重复原文会自动跳过。';
         return;
       }
       try {
-        const data = Clippings.preview(input.value, books(), norm, {
+        parsed = Clippings.preview(input.value, books(), norm, {
           title: target.value.trim(),
           id: book?.id,
         });
-        const fresh = data.groups.filter((g) => !g.old).length;
-        hint.textContent =
-          data.format +
-          ' · 可导入 ' +
-          data.count +
-          ' 条 · 跳过重复 ' +
-          data.duplicates +
-          ' 条' +
-          (data.skipped ? ' · 未识别 ' + data.skipped + ' 条' : '') +
-          (data.missing
-            ? ' · 还有 ' + data.missing + ' 条缺少书名，请填写归属。'
-            : !data.groups.length
-              ? '。请检查书名与划线格式。'
-              : '。匹配 ' + (data.groups.length - fresh) + ' 本，新建 ' + fresh + ' 本。');
+        if (parsed.groups.length) form.dataset.preview = parsed.format;
         const sample = (s) => esc(s.length > 95 ? s.slice(0, 95) + '…' : s);
-        list.innerHTML = data.groups
+        list.innerHTML = parsed.groups
           .map(
-            (g) =>
-              '<div class="clipPreview"><strong>' +
+            (g, i) =>
+              '<div class="clipPreview"><label class="clipPick"><input type="checkbox" data-clip-group="' +
+              i +
+              '"' +
+              (omitted.has(g.key) ? '' : ' checked') +
+              '><strong>' +
               esc(g.title) +
-              ' · ' +
-              (g.old ? '沿用已有书籍' : '新建并加入书架') +
-              '</strong><small>' +
+              ' · <span>' +
+              groupLabel(g, !omitted.has(g.key)) +
+              '</span></strong></label><small>' +
               [
                 '新增金句 ' + g.added + ' 条',
                 g.merged ? '补充批注 ' + g.merged + ' 条' : '',
@@ -329,40 +386,58 @@ function createOrganizer(api) {
               '</div>',
           )
           .join('');
-        ok.disabled = !data.count || !!data.missing;
-        return data;
+        summarize();
       } catch (error) {
         hint.textContent = error.message;
       }
     }
     form.onsubmit = (e) => {
       e.preventDefault();
-      const data = preview();
-      if (ok.disabled) return;
-      const next = Clippings.apply(data, books(), uid);
-      if (
-        saveSet(next, '已导入 ' + data.count + ' 条划线与笔记', true) &&
-        data.groups.some((g) => !g.old) &&
-        api.page() === 'rec'
-      )
-        go('all');
+      if (ok.disabled || !selected) return;
+      const next = Clippings.apply(selected, books(), uid);
+      const match = book && selected.groups.find((g) => g.old?.id === book.id && g.count);
+      function showUpdated() {
+        const updated = api.find(book.id);
+        if (!updated) return;
+        api.detail(updated);
+        const index = match.quotes.findIndex((q, i) => q !== book.quotes?.[i]);
+        const section =
+          index >= 0
+            ? $('#quoteSection')
+            : match.reviewsAdded
+              ? $('#reviewSection')
+              : $('#notesSection');
+        const target =
+          index >= 0 ? section.querySelectorAll('.excerpt')[index] || section : section;
+        target?.scrollIntoView({ block: 'center' });
+      }
+      const saved = saveSet(
+        next,
+        '已导入 ' + selected.count + ' 条划线与笔记',
+        true,
+        meta(),
+        false,
+        match ? showUpdated : undefined,
+      );
+      if (saved && !match && selected.fresh && api.page() === 'rec') go('all');
     };
     const refresh = () => {
-      clearTimeout(pending);
-      ok.disabled = true;
+      if (!input.value.trim()) return preview();
+      invalidate();
       pending = setTimeout(preview, 180);
     };
     input.oninput = () => {
       job++;
       loading = false;
-      filename.textContent = '已编辑文本';
+      filename.title = filename.textContent = '已编辑文本';
       refresh();
     };
     target.oninput = refresh;
     async function read(file) {
       if (!file) return;
       const id = ++job;
-      loading = ok.disabled = true;
+      loading = true;
+      invalidate();
       try {
         if (!(await Interaction.acceptFile(file, 'clippings'))) throw Error();
         const bytes = new Uint8Array(await file.arrayBuffer());
@@ -375,7 +450,7 @@ function createOrganizer(api) {
         const text = new TextDecoder(charset, { fatal: true }).decode(bytes);
         if (id !== job || !form.isConnected || !dialog.open) return;
         input.value = [input.value.trim(), text].filter(Boolean).join('\n');
-        filename.textContent = file.name;
+        filename.title = filename.textContent = file.name;
         loading = false;
         preview();
       } catch {
@@ -398,22 +473,30 @@ function createOrganizer(api) {
   actions.clippings = (book) => clippings(book);
   actions.folder = () => {
     try {
-      desktop.OpenFolder();
+      if (!desktop.OpenFolder()) toast('书库目录不可用，请检查磁盘连接或在设置中查看书库位置。');
     } catch {
-      toast('无法打开数据目录。');
+      toast('无法打开数据目录，请检查目录权限。');
     }
+  };
+  actions.backupFolder = () => {
+    try {
+      if (desktop.OpenBackupFolder()) return;
+    } catch {
+      // An inaccessible backup location must not redirect to the active library.
+    }
+    toast('无法打开本机备份目录，请检查目录权限和可用空间。');
   };
   actions.settings = () => $('#settings').click();
   actions.pickLocation = () => api.storage.choose(false);
   actions.resetLocation = () => api.storage.choose(true);
   actions.snapshots = () => showSnapshots(!!$('#compactSetting'));
   function showSnapshots(fromSettings) {
-    let names;
+    let names = [],
+      empty = '还没有历史版本。下次更新书单前会自动保存。';
     try {
       names = JSON.parse(desktop.Snapshots());
     } catch {
-      toast('未能读取自动备份。');
-      return;
+      empty = '暂时无法列出自动备份，可尝试打开本机备份目录。';
     }
     modal(
       '本机自动备份',
@@ -427,9 +510,9 @@ function createOrganizer(api) {
               i +
               '" class="lineBtn">查看备份</button></div>',
           )
-          .join('') || '<p class="smallHint">还没有历史版本。下次更新书单前会自动保存。</p>') +
+          .join('') || '<p class="smallHint">' + empty + '</p>') +
         '<div class="foot">' +
-        button('folder', null, '打开数据目录', 'textBtn startSide') +
+        button('backupFolder', null, '打开备份目录', 'textBtn startSide') +
         (fromSettings
           ? button('settings', null, '返回设置', 'plain')
           : button('manage', null, '返回管理', 'plain')) +
@@ -487,7 +570,7 @@ function createOrganizer(api) {
         '</p><p>书评和金句的草稿仅暂存本机，保留最近 30 天内的 24 份，未保存草稿不随备份导出。</p></details>' +
         '<p class="smallHint about">页间 · ' +
         (desktop ? '桌面版' : '网页版') +
-        ' 2.3.0 · 数据仅保存在' +
+        ' 2.3.1 · 数据仅保存在' +
         (desktop ? '所选书库目录' : '当前浏览器') +
         '</p>';
       $('#pickSetting').onclick = () => $('#changeScene').click();

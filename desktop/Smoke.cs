@@ -566,7 +566,7 @@ namespace Yejian
                 const canvas=document.createElement('canvas');canvas.width=160;canvas.height=240;
                 const paint=canvas.getContext('2d');paint.fillStyle='teal';paint.fillRect(0,0,160,240);
                 const bytes=Uint8Array.from(atob(canvas.toDataURL('image/png').split(',')[1]),c=>c.charCodeAt(0));
-                const image=new DataTransfer();image.items.add(new File([bytes],'image.png',{type:'image/png'}));
+                const image=new DataTransfer();image.items.add(new File([bytes],'Screenshot',{type:'image/png'}));
                 return !title.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,clipboardData:image,cancelable:true}));","plain and image clipboard paste");
             await Until(core,@"document.querySelector('#editor').dataset.coverChanged==='true' &&
                 document.querySelector('#toast').textContent.includes('已粘贴封面')","pasted image compressed");
@@ -574,7 +574,30 @@ namespace Yejian
                 const art=new Image();art.onload=()=>probes.cover=[art.naturalWidth,art.naturalHeight];art.src=url;
                 return url.startsWith('data:image/webp');","pasted WebP");
             await Until(core,"probes.cover?.join('x')==='420x630'","cover dimensions");
+            await AssertScript(core,@"const canvas=document.createElement('canvas');
+                canvas.width=28;canvas.height=42;
+                const paint=canvas.getContext('2d');paint.fillStyle='navy';paint.fillRect(0,0,28,42);
+                const bytes=Uint8Array.from(atob(canvas.toDataURL('image/png').split(',')[1]),c=>c.charCodeAt(0));
+                probes.pasteItem=file=>{
+                  const event=new ClipboardEvent('paste',{bubbles:true,cancelable:true});
+                  Object.defineProperty(event,'clipboardData',{value:{files:[],items:[
+                    {kind:'string',type:'text/html'},
+                    {kind:'file',type:'image/png',getAsFile:()=>file}
+                  ]}});
+                  return !document.querySelector('#title').dispatchEvent(event);
+                };
+                probes.beforePaste=document.querySelector('#upload .cover').style.backgroundImage;
+                return probes.pasteItem(new File([bytes],'web-picture.webp',{type:'image/png'}));",
+                "items-only PNG with WebP name");
+            await Until(core,@"!document.querySelector('#editor').dataset.loadingCover &&
+                document.querySelector('#upload .cover').style.backgroundImage!==probes.beforePaste &&
+                document.querySelector('#toast').textContent.includes('已粘贴封面')","transcoded clipboard");
             await CaptureDialog(core,"cover");
+            await AssertScript(core,@"probes.goodCover=document.querySelector('#upload .cover').style.backgroundImage;
+                return probes.pasteItem(new File(['<html>'],'cover.png',{type:'image/png'}));","spoof paste");
+            await Until(core,@"document.querySelector('#toast').textContent.includes('图片读取失败') &&
+                !document.querySelector('#editor').dataset.loadingCover &&
+                document.querySelector('#upload .cover').style.backgroundImage===probes.goodCover","reject fake, keep cover");
             // A queued export drains first. Its Close() re-enters the guard only once.
             QueueExport("页间-关闭校验.md",System.Text.Encoding.UTF8.GetBytes("pending export"));
             Close();
@@ -586,13 +609,77 @@ namespace Yejian
             Close();
             await Task.Delay(140);
             await AssertScript(core,@"const q=s=>document.querySelector(s);
-                if(document.querySelectorAll('#question').length!==1)return false;
+                if(document.querySelectorAll('#question').length!==1 || q('#stay').textContent!=='继续编辑')return false;
                 q('#stay').click();
                 if(!q('dialog').open || q('#editor').dataset.coverChanged!=='true')return false;
                 q('#close').click();q('#proceed').click();return !q('dialog').open;","cancel exit keeps pasted cover");
             if(store.Read()!=original)throw new Exception("Discarded editor wrote data");
         }
 
+        private async Task CheckClippingChoices(CoreWebView2 core)
+        {
+            await AssertScript(core,@"const q=s=>document.querySelector(s);
+                q('article .art').click();
+                probes.clipTitle=q('.info h3').textContent;
+                q('#quoteSection [data-leaf=clippings]').click();
+                const entry=(book,text)=>book+'\n- Your Highlight at location 111 | Added on Tuesday\n\n'+text+'\n==========\n';
+                q('#clipText').value=entry(probes.clipTitle,'Desktop selected 231')+entry('Trial 231','Skip trial');
+                q('#clipText').dispatchEvent(new Event('input',{bubbles:true}));return q('#clipSave').disabled;",
+                "clippings from detail");
+            await Until(core,"document.querySelectorAll('[data-clip-group]').length===2","two Kindle books");
+            await AssertScript(core,@"const q=s=>document.querySelector(s);
+                q('#clipClear').click();if(!q('#clipSave').disabled)return false;
+                q('#clipSelectAll').click();q('#clipMatched').click();
+                const rows=document.querySelectorAll('[data-clip-group]');
+                if(!rows[0].checked || rows[1].checked || q('#clipSave').disabled)return false;
+                rows[0].click();if(!q('#clipSave').disabled)return false;
+                rows[0].click();return q('#clipSummary').textContent.includes('匹配 1 本，新建 0 本');",
+                "skip trial and toggle books");
+            await CaptureDialog(core,"clipping-choice");
+            await AssertScript(core,@"const q=s=>document.querySelector(s);
+                q('#clipSave').click();
+                const raw=window.yejianDesktop.Read();
+                return raw.includes('Desktop selected 231') && !raw.includes('Trial 231') &&
+                  q('dialog').open && q('.info h3').textContent===probes.clipTitle &&
+                  q('#quoteSection').textContent.includes('Desktop selected 231') &&
+                  q('#toast button').textContent==='撤销';","updated detail with undo");
+            await CaptureDialog(core,"clipping-return");
+            await AssertScript(core,@"const q=s=>document.querySelector(s);
+                q('#toast button').click();
+                if(!q('dialog').open || q('#quoteSection').textContent.includes('Desktop selected 231') ||
+                   q('blockquote').textContent!=='Desktop quote test')return false;
+                q('#close').click();return true;","undo refreshes returned book");
+        }
+
+        [DllImport("shell32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]
+        private static extern int SHCreateItemFromParsingName(string path,IntPtr context,ref Guid iid,out IShellItem item);
+        private static void CheckFolderPicker()
+        {
+            var picker=(IFileOpenDialog)new FileOpenDialog();
+            IShellItem item=null;
+            try
+            {
+                PrepareFolderPicker(picker);
+                uint options;
+                picker.GetOptions(out options);
+                if((options & FolderOptions)!=FolderOptions)throw new Exception("Missing native folder options");
+                var iid=typeof(IShellItem).GUID;
+                Marshal.ThrowExceptionForHR(SHCreateItemFromParsingName(Program.Data,IntPtr.Zero,ref iid,out item));
+                if(!String.Equals(FolderPath(item),Program.Data,StringComparison.OrdinalIgnoreCase))
+                    throw new Exception("Native folder path");
+            }
+            finally
+            {
+                if(item!=null)Marshal.ReleaseComObject(item);
+                Marshal.ReleaseComObject(picker);
+            }
+            int fallbacks=0;
+            Func<string> legacy=()=>{fallbacks++;return Program.Data;};
+            if(ChooseFolder(()=>null,legacy)!=null ||
+               ChooseFolder(()=>{throw new COMException("Cancel",PickerCancelled);},legacy)!=null ||
+               fallbacks!=0 || ChooseFolder(()=>{throw new COMException("Test");},legacy)!=Program.Data ||
+               fallbacks!=1)throw new Exception("Picker fallback and cancellation");
+        }
         private async Task ChooseTestLocation(CoreWebView2 core,string directory,string action)
         {
             simulatedLocation=directory;
@@ -603,9 +690,35 @@ namespace Yejian
             if(action=="replace")await CaptureDialog(core,"location");
             await AssertScript(core,@"const q=s=>document.querySelector(s);
                 const b=q('[data-switch="+action+@"]');b.click();
-                if(q('#question'))q('#proceed').click();
+                if(b.dataset.switch==='replace'){
+                    if(q('#stay')?.textContent!=='取消')return false;
+                    q('#stay').click();
+                    if(!b.isConnected || q('#question'))return false;
+                    b.click();q('#proceed').click();
+                }
                 if(q('dialog').open) throw Error(q('#toast').textContent||q('#modalTitle').textContent);
                 return true;","select "+action);
+        }
+        private static string ScopedBackups(string root,string folder)
+        {
+            var path=Path.GetFullPath(folder).TrimEnd('\\').ToUpperInvariant();
+            var hash=Revision.Digest(System.Text.Encoding.UTF8.GetBytes(path)).Substring(0,24);
+            return Path.Combine(root,"Backups","Library-"+hash);
+        }
+        private async Task CheckFolderButtons(CoreWebView2 core,string active,string backups)
+        {
+            store.LastOpenedFolder=null;
+            await AssertScript(core,@"const q=s=>document.querySelector(s);
+                q('#manage').click();q('[data-leaf=folder]').click();
+                return !q('[data-leaf=folder]').disabled;","open current location");
+            if(store.LastOpenedFolder!=active)throw new Exception("Unexpected data directory");
+            await AssertScript(core,@"const q=s=>document.querySelector(s);
+                q('[data-leaf=snapshots]').click();
+                const b=q('[data-leaf=backupFolder]');
+                if(!b || b.disabled || b.textContent!=='打开备份目录' || q('[data-leaf=folder]'))return false;
+                b.click();q('#close').click();return true;","open local snapshots");
+            if(store.LastOpenedFolder!=backups || !Directory.Exists(backups))
+                throw new Exception("Unexpected local backup directory");
         }
         private static void CheckUnavailableLocation(string seed)
         {
@@ -616,6 +729,17 @@ namespace Yejian
             var serializer=new System.Web.Script.Serialization.JavaScriptSerializer();
             File.WriteAllText(pointer,serializer.Serialize(new {directory=offline}));
             var data=new LibraryStore(root);
+            var backups=ScopedBackups(root,offline);
+            if(data.OpenFolder() || data.LastOpenedFolder!=null ||
+               !Directory.Exists(backups) || !data.OpenBackupFolder() || data.LastOpenedFolder!=backups)
+                throw new Exception("Disconnected library must retain its local snapshot scope");
+            Directory.Move(backups,backups+"-empty");
+            if(data.Snapshots()!="[]" || !data.OpenBackupFolder() || !Directory.Exists(backups))
+                throw new Exception("Missing local backup folder was not created");
+            const string name="2024-01-01-daily.json";
+            File.WriteAllText(Path.Combine(backups,name),seed);
+            if(!data.Snapshots().Contains(name) || data.Snapshot(name)!=seed)
+                throw new Exception("Disconnected local backup is inaccessible");
             bool failed=false;
             try {data.Read();}catch(IOException){failed=true;}
             if(!failed || data.Write("missing",seed,false).StartsWith("ok:") ||
@@ -628,7 +752,8 @@ namespace Yejian
             ticket=data.SelectLocation(null);
             data.InspectLocation(ticket);
             if(!data.SwitchLocation(ticket,"new","missing",seed).StartsWith("ok:") ||
-               Body(data.Read())!=seed || File.Exists(pointer) || Directory.Exists(offline))
+               Body(data.Read())!=seed || File.Exists(pointer) || Directory.Exists(offline) ||
+               !data.OpenBackupFolder() || data.LastOpenedFolder!=Path.Combine(root,"Backups"))
                 throw new Exception("Explicit local recovery failed");
             data.FinishWrites();
         }
@@ -636,6 +761,7 @@ namespace Yejian
         {
             var original=store.Read();
             var pointer=Path.Combine(Program.Data,"storage.json");
+            await CheckFolderButtons(core,Program.Data,Path.Combine(Program.Data,"Backups"));
             var folder=Path.Combine(Program.Data,"Sync-"+Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(folder);
             var file=Path.Combine(folder,"library.json");
@@ -644,12 +770,15 @@ namespace Yejian
             try{store.SelectLocation(AppDomain.CurrentDomain.BaseDirectory);}catch(UnauthorizedAccessException){denied=true;}
             if(!denied || store.SwitchLocation("stale","use","missing","").StartsWith("ok:"))throw new Exception("Invalid location ticket");
             await ChooseTestLocation(core,folder,"copy");
+            await CheckFolderButtons(core,folder,ScopedBackups(Program.Data,folder));
             if(!store.IsLibraryFile(file) || store.IsLibraryFile(Path.Combine(folder,"backup.json")))
                 throw new Exception("Active library must not be an export destination");
             if(!File.Exists(pointer) || !File.Exists(file) || store.Read()!=original ||
                 Directory.GetFileSystemEntries(folder).Length!=1)throw new Exception("Copy or storage pointer");
             var reopened=new LibraryStore(Program.Data);
-            if(reopened.Read()!=original || reopened.StorageInfo()!=store.StorageInfo())throw new Exception("Reopen pointer");
+            if(reopened.Read()!=original || reopened.StorageInfo()!=store.StorageInfo() ||
+               !reopened.OpenBackupFolder() || reopened.LastOpenedFolder!=ScopedBackups(Program.Data,folder))
+                throw new Exception("Reopen pointer");
             reopened.FinishWrites();
 
             await AssertScript(core,@"const q=s=>document.querySelector(s);
@@ -700,8 +829,50 @@ namespace Yejian
             File.AppendAllText(Path.Combine(Program.Data,"location.txt"),
                 "OK: selection ticket, empty copy, pointer reopen, external and dirty reload, conflict refusal, refreshed revision, local backup, direct use, preview race, backup before overwrite, default restore, protected export path, unavailable location and explicit recovery."+Environment.NewLine);
         }
+        // Optional startup test: a fresh TestData with storage.json pointing to
+        // its missing "Disconnected" subfolder, and no default library.
+        private async Task CheckOfflineWindow(CoreWebView2 core)
+        {
+            var folder=Path.Combine(Program.Data,"Disconnected");
+            var pointer=Path.Combine(Program.Data,"storage.json");
+            var previous=File.ReadAllText(pointer);
+            await AssertScript(core,@"const q=s=>document.querySelector(s);
+                if(!q('#welcome').textContent.includes('无法读取当前书单'))return false;
+                q('#manage').click();q('[data-leaf=folder]').click();
+                return q('#toast').textContent.includes('书库目录不可用');","unavailable folder notice");
+            if(store.LastOpenedFolder!=null)throw new Exception("Unavailable location opened the wrong folder");
+            await AssertScript(core,@"const q=s=>document.querySelector(s);
+                q('[data-leaf=snapshots]').click();const b=q('[data-leaf=backupFolder]');
+                if(!b || b.disabled)return false;
+                b.click();return b.textContent==='打开备份目录';","locked backup button");
+            if(store.LastOpenedFolder!=ScopedBackups(Program.Data,folder) || !Directory.Exists(store.LastOpenedFolder))
+                throw new Exception("Locked window did not use its own local backups");
+            await CaptureDialog(core,"offline-backups");
+            await AssertScript(core,@"const q=s=>document.querySelector(s);
+                q('#close').click();q('#settings').click();q('[data-leaf=resetLocation]').click();return true;",
+                "preview new default");
+            await Until(core,"document.querySelector('[data-switch=new]')","new default action");
+            await AssertScript(core,@"const q=s=>document.querySelector(s);
+                q('[data-switch=new]').click();
+                return q('#stay').textContent==='取消' && q('#questionTitle').textContent==='在默认位置新建书库？';",
+                "new library cancel label");
+            await CaptureDialog(core,"offline-cancel");
+            await AssertScript(core,@"const q=s=>document.querySelector(s);
+                q('#stay').click();return !!q('[data-switch=new]') && !q('#question');","cancel new default");
+            if(File.Exists(Path.Combine(Program.Data,"library.json")) || Directory.Exists(folder) ||
+                File.ReadAllText(pointer)!=previous)throw new Exception("Cancel changed a locked library");
+            await CheckSafety(core);
+            File.AppendAllText(Path.Combine(Program.Data,"verified.txt"),
+                "Offline startup OK. Locked UI, unavailable folder notice, local backup scope, new library cancel, no writes."+Environment.NewLine);
+        }
         private async Task Exercise(CoreWebView2 core)
         {
+            if(Environment.GetEnvironmentVariable("YEJIAN_TEST_OFFLINE")=="1")
+            {
+                await CheckOfflineWindow(core);
+                CloseInternal();
+                return;
+            }
             bool existed=File.Exists(Path.Combine(Program.Data,"library.json"));
             await AssertScript(core,"return document.querySelectorAll('article.book').length>0 && document.getElementById('sky').naturalWidth>0;","library");
             await AssertScript(core,"return document.body.scrollWidth<=innerWidth+1 && document.getElementById('welcome').hidden==="+(existed?"true":"false")+";","desktop startup");
@@ -834,7 +1005,15 @@ namespace Yejian
             if(beforeUndo=="null" || await core.ExecuteScriptAsync(canonical)!=beforeUndo)
                 throw new Exception("Undo did not restore the original data");
             await CheckEditProtection(core);
+            await CheckClippingChoices(core);
+            if(await core.ExecuteScriptAsync(canonical)!=beforeUndo)
+                throw new Exception("Clipping undo changed the library");
+            CheckFolderPicker();
             await CheckLocationFlow(core);
+            File.AppendAllText(Path.Combine(Program.Data,"patch-231.txt"),
+                "OK: clipboard text, extensionless PNG, items-only transcoded PNG, fake rejected, 420x630 WebP; "+
+                "Kindle selection, return to detail and undo; IFileOpenDialog options, shell path, cancellation and fallback; "+
+                "default, custom and disconnected backup targets, recreate folder, local snapshots, active folder and overwrite cancel."+Environment.NewLine);
             await AssertScript(core,@"const q=s=>document.querySelector(s);
                 q('[data-page=all]').click();q('article .art').click();
                 q('dialog [data-leaf=collectionEdit]').click();q('#newCollection').value='Desktop 23';

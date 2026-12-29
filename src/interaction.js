@@ -153,11 +153,53 @@ const Interaction = (() => {
     return { message: messages.get(data.state), reveal };
   }
 
-  // Check extension, size, MIME (when available) and signature before decoding.
+  const imageMime = /^image\/[^\s/]+$/i;
+  const maxImageBytes = 32 * 1024 * 1024;
+  // Clipboard file names are synthetic. Acquire the file while the paste event
+  // is still active, before the browser revokes access to DataTransfer.items.
+  function pastedImage(data) {
+    let untyped = null;
+    for (const item of Array.from(data?.items || [])) {
+      if (item.kind !== 'file' || (item.type && !imageMime.test(item.type))) continue;
+      try {
+        const file = item.getAsFile();
+        if (!file || (file.type && !imageMime.test(file.type))) continue;
+        if (imageMime.test(item.type) || imageMime.test(file.type)) return file;
+        untyped ??= file;
+      } catch {
+        // Some providers expose an unusable item but populate files instead.
+      }
+    }
+    for (const file of Array.from(data?.files || [])) {
+      if (imageMime.test(file.type)) return file;
+      if (!file.type) untyped ??= file;
+    }
+    return untyped;
+  }
+
+  async function imageFormat(file) {
+    try {
+      const head = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+      const starts = (bytes, offset = 0) => bytes.every((byte, i) => head[i + offset] === byte);
+      if (starts([137, 80, 78, 71, 13, 10, 26, 10])) return 'png';
+      if (starts([255, 216, 255])) return 'jpeg';
+      if (starts([82, 73, 70, 70]) && starts([87, 69, 66, 80], 8)) return 'webp';
+    } catch {
+      // Unreadable or expired files are rejected before decoding.
+    }
+    return null;
+  }
+
   async function acceptFile(file, kind) {
-    const ext = file?.name?.split('.').pop()?.toLowerCase();
-    const mime = file?.type?.toLowerCase();
-    if (!file?.size || !file.name.includes('.')) return false;
+    if (!Number.isSafeInteger(file?.size) || file.size < 1) return false;
+    if (file.type != null && typeof file.type !== 'string') return false;
+    const mime = (file.type ?? '').toLowerCase();
+    if (kind === 'pasted-image') {
+      if (file.size > maxImageBytes || (mime && !imageMime.test(mime))) return false;
+      return !!(await imageFormat(file));
+    }
+    if (typeof file.name !== 'string' || !file.name.includes('.')) return false;
+    const ext = file.name.split('.').pop().toLowerCase();
     if (kind === 'clippings')
       return (
         ['md', 'txt'].includes(ext) &&
@@ -176,17 +218,13 @@ const Interaction = (() => {
       );
     if (
       kind !== 'image' ||
-      file.size > 32 * 1024 * 1024 ||
+      file.size > maxImageBytes ||
       !['png', 'jpg', 'jpeg', 'webp'].includes(ext)
     )
       return false;
     const format = ext === 'jpg' ? 'jpeg' : ext;
     if (mime && mime !== 'image/' + format) return false;
-    const head = new Uint8Array(await file.slice(0, 12).arrayBuffer());
-    const starts = (bytes, offset = 0) => bytes.every((byte, i) => head[i + offset] === byte);
-    if (format === 'png') return starts([137, 80, 78, 71, 13, 10, 26, 10]);
-    if (format === 'jpeg') return starts([255, 216, 255]);
-    return starts([82, 73, 70, 70]) && starts([87, 69, 66, 80], 8);
+    return (await imageFormat(file)) === format;
   }
   return {
     highlighter,
@@ -199,6 +237,7 @@ const Interaction = (() => {
     savedRevision,
     timerMessage,
     receipt,
+    pastedImage,
     acceptFile,
   };
 })();

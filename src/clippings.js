@@ -98,8 +98,10 @@ const Clippings = (() => {
           : null;
       if (match) {
         const next = addNote(match.note, note.text);
-        if (next === match.note) duplicates++;
-        else match.note = next;
+        if (next === match.note) {
+          match.duplicateNotes = (match.duplicateNotes || 0) + 1;
+          duplicates++;
+        } else match.note = next;
       } else highlights.push({ ...note, standalone: true });
     }
     return { format: 'Kindle', rows: highlights, skipped, duplicates };
@@ -283,6 +285,7 @@ const Clippings = (() => {
         const quotes = [...(old?.quotes || [])];
         const lookup = new Map(quotes.map((q, i) => [keyOf(q), i]));
         groups.set(key, {
+          key,
           old,
           title: old?.title || row.title,
           author: old?.author || row.author,
@@ -299,6 +302,7 @@ const Clippings = (() => {
         });
       }
       const group = groups.get(key);
+      group.duplicates += row.duplicateNotes || 0;
       const duplicate = () => {
         group.duplicates++;
         duplicates++;
@@ -372,6 +376,20 @@ const Clippings = (() => {
     }
     return { format: parsed.format, groups: list, count, duplicates, skipped, missing };
   }
+  // A selection is a new preview. The input stays intact, so toggling a group
+  // never mutates a book, consumes an ID, or re-parses a long Kindle file.
+  function select(result, include) {
+    const groups = result.groups.filter(include);
+    let count = 0,
+      duplicates = 0,
+      fresh = 0;
+    for (const group of groups) {
+      count += group.count;
+      duplicates += group.duplicates;
+      if (!group.old) fresh++;
+    }
+    return { ...result, groups, count, duplicates, fresh };
+  }
   function apply(result, books, uid, now = Date.now()) {
     const changes = new Map(),
       fresh = [];
@@ -403,6 +421,6 @@ const Clippings = (() => {
       ...books.map((b) => (changes.has(b.id) ? { ...b, ...changes.get(b.id) } : b)),
     ];
   }
-  return { parse, preview, apply };
+  return { parse, preview, select, apply };
 })();
 if (typeof module !== 'undefined') module.exports = Clippings;

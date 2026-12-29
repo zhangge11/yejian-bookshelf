@@ -89,18 +89,26 @@ namespace Yejian
                     var info=new JavaScriptSerializer { MaxJsonLength=32768 }.DeserializeObject(value)
                         as System.Collections.Generic.Dictionary<string,object>;
                     if(info==null || !info.ContainsKey("directory"))throw new InvalidDataException();
-                    var folder=Allowed(info["directory"] as string);
+                    // The local backup key depends on the saved path, not connectivity.
+                    // Keep it even if the external folder or its library is currently missing.
+                    var folder=Normalize(info["directory"] as string);
+                    backups=BackupsOf(folder);
+                    folder=Allowed(folder);
                     if(!File.Exists(Path.Combine(folder,"library.json")))throw new FileNotFoundException();
                     SetActive(folder);
                 }
-                Directory.CreateDirectory(backups);
             }
             catch(Exception ex)
             {
                 // A disconnected drive must not implicitly create an unrelated library.
                 locationProblem=true;
-                Directory.CreateDirectory(backups);
                 Diagnostics.Log(root,"location-load",ex);
+            }
+            try { Directory.CreateDirectory(backups); }
+            catch(Exception ex)
+            {
+                // The library can still be read. Writes needing a backup fail closed.
+                Diagnostics.Log(root,"backup-folder",ex);
             }
         }
         public string StorageInfo()

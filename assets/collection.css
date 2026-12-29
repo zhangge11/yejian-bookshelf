@@ -531,6 +531,62 @@ mark {
 #clipSummary {
   font-weight: 600;
 }
+/* After parsing, leave the controls in view and scroll the books independently. */
+dialog:has(#clippingForm[data-preview]) .inner {
+  padding-block: 14px;
+}
+#clippingForm[data-preview] {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(92dvh - 104px);
+}
+#clippingForm[data-preview] > :not(#clipBooks) {
+  flex-shrink: 0;
+}
+#clippingForm[data-preview] > .smallHint:first-child,
+#clippingForm[data-preview='Kindle'] .group:has(#clipTitle) {
+  display: none;
+}
+#clippingForm[data-preview] .group {
+  margin-top: 0;
+}
+#clippingForm[data-preview] #clipText {
+  min-height: 52px;
+  height: clamp(56px, 10dvh, 94px);
+}
+#clippingForm[data-preview] .foot {
+  margin-top: 12px;
+}
+#clipChoices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 14px;
+  margin-bottom: 5px;
+}
+#clipSelection {
+  margin-right: auto;
+  color: var(--grey);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+.clipPick {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+}
+.clipPick input {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  margin: 3px 0 0;
+  cursor: pointer;
+  accent-color: var(--green);
+}
+.clipPreview:has(input:not(:checked)) {
+  color: var(--grey);
+}
 .clipPreview {
   border-top: var(--rule);
   padding: 10px 0;
@@ -548,13 +604,48 @@ mark {
   margin: 6px 0 0;
 }
 #clipBooks {
-  max-height: min(27vh, 270px);
+  max-height: min(36dvh, 300px);
   overflow: auto;
+}
+#clipBooks:not(:empty) {
+  min-height: 100px;
+}
+#clipFileName {
+  overflow-wrap: anywhere;
 }
 #clippingForm .modeOptions {
   flex-wrap: wrap;
   gap: 6px 14px;
   margin-top: 4px;
+}
+@media (min-width: 530px) and (max-height: 660px) {
+  #clippingForm[data-preview] .clipSource {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 120px;
+    align-items: end;
+    gap: 12px;
+  }
+  #clippingForm[data-preview] .modeOptions {
+    justify-content: center;
+  }
+  #clipFileName {
+    max-width: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  #clippingForm[data-preview]:not([data-preview='Kindle']) > .group {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 8px;
+  }
+  #clippingForm[data-preview] #clipTitle {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    padding-block: 6px;
+  }
 }
 #clippingForm.over textarea {
   outline: var(--focus-ring);

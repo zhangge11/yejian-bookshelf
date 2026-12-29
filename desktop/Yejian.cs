@@ -15,8 +15,8 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyTitle("页间")]
 [assembly: AssemblyDescription("个人书架与阅读手记")]
 [assembly: AssemblyProduct("页间 · Yejian")]
-[assembly: AssemblyVersion("2.3.0.0")]
-[assembly: AssemblyFileVersion("2.3.0.0")]
+[assembly: AssemblyVersion("2.3.1.0")]
+[assembly: AssemblyFileVersion("2.3.1.0")]
 [assembly: ComVisible(false)]
 
 namespace Yejian

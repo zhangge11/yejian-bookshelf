@@ -43,7 +43,7 @@ function createDialogs({ dialog, icon, esc, notice }) {
 
   // Keep the original form mounted so declining or pressing Escape restores
   // its focus, values, draft and current scroll position.
-  function ask(title, message, label, proceed, destructive = false) {
+  function ask(title, message, label, proceed, destructive = false, stayLabel) {
     if (choice()) return;
     const box = document.createElement('dialog');
     box.id = 'question';
@@ -55,7 +55,7 @@ function createDialogs({ dialog, icon, esc, notice }) {
       '</h2><p id="questionText">' +
       esc(message) +
       '</p><div class="foot"><button type="button" class="plain" id="stay" autofocus>' +
-      (destructive ? '继续编辑' : '返回编辑') +
+      esc(stayLabel ?? (destructive ? '继续编辑' : '返回编辑')) +
       '</button><button type="button" id="proceed" class="' +
       (destructive ? 'danger' : 'primary') +
       '">' +
