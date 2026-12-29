@@ -54,21 +54,41 @@ export async function bundle({
     await writeFile(file, bytes);
     images.set(key, { bytes, hash });
   }
-  const desktop = page.replace(
-    refs,
-    (_, q, key) => q + 'assets/' + key + '?v=' + images.get(key).hash + q,
+  // The HTML parser normalizes line endings before checking inline script hashes.
+  // Keep source files usable over file:// and seal each bundled edition separately.
+  const policyTag = /<meta\s+http-equiv="Content-Security-Policy"\s+content="[^"]+"\s*\/?>/;
+  if (!policyTag.test(page)) throw Error('Missing page policy');
+  const seal = (html, localAssets) => {
+    const hashes = Array.from(
+      html.matchAll(/<script>([\s\S]*?)<\/script>/g),
+      ([, code]) =>
+        "'sha256-" +
+        createHash('sha256').update(code.replace(/\r\n?/g, '\n')).digest('base64') +
+        "'",
+    );
+    if (!hashes.length) throw Error('No scripts to seal');
+    const policy =
+      "default-src 'none'; script-src " +
+      hashes.join(' ') +
+      "; style-src 'unsafe-inline'; img-src " +
+      (localAssets ? "'self' " : '') +
+      "data: blob:; font-src data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; worker-src 'none'";
+    return html.replace(
+      policyTag,
+      () => '<meta http-equiv="Content-Security-Policy" content="' + policy + '" />',
+    );
+  };
+  const desktop = seal(
+    page.replace(refs, (_, q, key) => q + 'assets/' + key + '?v=' + images.get(key).hash + q),
+    true,
   );
-  const policy =
-    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; worker-src 'none'";
-  const offline = page
-    .replace(
-      '<head>',
-      '<head>\n    <meta http-equiv="Content-Security-Policy" content="' + policy + '" />',
-    )
-    .replace(
+  const offline = seal(
+    page.replace(
       refs,
       (_, q, key) => q + 'data:image/webp;base64,' + images.get(key).bytes.toString('base64') + q,
-    );
+    ),
+    false,
+  );
   if (/assets\/[\w/-]+\.webp/.test(offline) || /data:image\/webp;base64,/.test(desktop))
     throw Error('Mixed image modes');
   await writeFile(join(dest, 'images.txt'), [...images.keys()].sort().join('\n') + '\n');

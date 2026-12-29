@@ -39,6 +39,8 @@ const ReadingFiles = (() => {
         '计划开始',
         '计划结束',
         '计划目标',
+        '书单',
+        '暂缓读',
       ],
     ];
     for (const b of books) {
@@ -64,11 +66,18 @@ const ReadingFiles = (() => {
         b.notes,
         b.review,
         (b.quotes || [])
-          .map((q) => q.text + (q.location ? '（' + q.location + '）' : ''))
+          .map(
+            (q) =>
+              q.text +
+              (q.location ? '（' + q.location + '）' : '') +
+              (q.note ? '\n批注 · ' + q.note : ''),
+          )
           .join('\n'),
         b.plan?.start,
         b.plan?.end,
         b.plan?.goal,
+        (b.collections || []).join('、'),
+        b.paused ? '是' : '否',
       ]);
     }
     return '\uFEFF' + rows.map((row) => row.map(wrap).join(',')).join('\r\n') + '\r\n';
@@ -83,26 +92,71 @@ const ReadingFiles = (() => {
       .split('\n')
       .map((s) => '> ' + s)
       .join('\n');
-  function notebook(books) {
-    const out = ['# 页间 · 阅读手记', ''];
-    for (const b of books) {
+  function frontmatter(b) {
+    // JSON string literals and flow lists are valid YAML. Escape Unicode line
+    // breaks as well, so a title containing "---" cannot add metadata fields.
+    const yaml = (value) =>
+      JSON.stringify(value).replace(
+        /[\u007f-\u009f\u2028\u2029]/gu,
+        (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'),
+      );
+    const updated = new Date(b.updated);
+    const fields = {
+      title: b.title,
+      author: b.author || '',
+      category: b.category || '',
+      status: states[b.status],
+      rating: b.rating || 0,
+      tags: b.tags || [],
+      collections: b.collections || [],
+      finished: b.finishedAt || null,
+      updated: Number.isFinite(+updated) ? updated.toISOString() : null,
+    };
+    if (b.paused) fields.paused = true;
+    return ['---', ...Object.entries(fields).map(([k, v]) => k + ': ' + yaml(v)), '---', ''];
+  }
+  function collection(books, name) {
+    const rows = books.filter((b) => b.collections?.includes(name));
+    const out = ['# ' + line(name), '', rows.length + ' 本', ''];
+    for (const b of rows) {
       out.push(
         '## 《' + line(b.title) + '》',
+        '',
+        [line(b.author), line(b.category), b.paused ? '暂缓读' : states[b.status]]
+          .filter(Boolean)
+          .join(' · '),
+        '',
+      );
+      if (b.reason) out.push(block(b.reason), '');
+    }
+    return out.join('\n');
+  }
+  function notebook(books, single = false) {
+    const out = single ? frontmatter(books[0]) : ['# 页间 · 阅读手记', ''];
+    for (const b of books) {
+      out.push(
+        (single ? '#' : '##') + ' 《' + line(b.title) + '》',
         '',
         [
           line(b.author),
           line(b.category),
-          states[b.status],
+          b.paused ? '暂缓读' : states[b.status],
           b.rating ? b.rating + ' 星' : '',
           b.favorite ? '已收藏' : '',
           ...(b.tags || []).map(line),
+          ...(b.collections || []).map(line),
         ]
           .filter(Boolean)
           .join(' · '),
         '',
       );
       if (b.source || b.reason)
-        out.push('推荐' + (b.source ? ' · ' + line(b.source) : ''), '', block(b.reason), '');
+        out.push(
+          '### 推荐理由' + (b.source ? ' · ' + line(b.source) : ''),
+          '',
+          block(b.reason),
+          '',
+        );
       if (b.plan)
         out.push(
           '计划于 ' + b.plan.start + ' 至 ' + b.plan.end + ' 阅读。',
@@ -113,8 +167,10 @@ const ReadingFiles = (() => {
       if (b.review) out.push('### 书评', '', block(b.review), '');
       if (b.quotes?.length) {
         out.push('### 金句', '');
-        for (const q of b.quotes)
+        for (const q of b.quotes) {
           out.push(block(q.text) + (q.location ? '\n> \n> ' + line(q.location) : ''), '');
+          if (q.note) out.push('**我的批注**', '', block(q.note), '');
+        }
       }
       const rounds = [...(b.priorReads || []), b.finishedAt];
       const sessions = R.sessionList(b);
@@ -139,7 +195,7 @@ const ReadingFiles = (() => {
         }
         out.push('');
       });
-      out.push('---', '');
+      if (!single) out.push('---', '');
     }
     return out.join('\n');
   }
@@ -252,7 +308,7 @@ const ReadingFiles = (() => {
       const k = norm(title),
         old = byTitle.get(k);
       let reason = '';
-      if (!k || title.length > 180 || author.length > 150 || category.length > 30)
+      if (!k || title.length > 180 || author.length > 150 || category.length > 40)
         reason = '书名、作者或分类长度有误';
       else if (seen.has(k)) reason = '本次重复';
       else if (old?.[target]) reason = target === 'shelf' ? '已在书架' : '已在推荐';
@@ -296,6 +352,9 @@ const ReadingFiles = (() => {
     );
     return [...fresh, ...next];
   }
-  return { csv, notebook, calendar, parseList, addList };
+  function bookNote(b) {
+    return notebook([b], true).replace(/^### /gm, '## ');
+  }
+  return { csv, notebook, bookNote, collection, calendar, parseList, addList };
 })();
 if (typeof module !== 'undefined') module.exports = ReadingFiles;

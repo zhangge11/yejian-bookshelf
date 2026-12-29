@@ -73,10 +73,15 @@ function createLibrary(baseCatalog, extend, uid = () => crypto.randomUUID()) {
           !q ||
           typeof q.text !== 'string' ||
           !q.text.trim() ||
-          (q.location !== undefined && typeof q.location !== 'string')
+          (q.location !== undefined && typeof q.location !== 'string') ||
+          (q.note !== undefined && typeof q.note !== 'string')
         )
           throw Error('金句有误');
-        return { text: q.text, location: q.location ?? '' };
+        return {
+          text: q.text,
+          location: q.location ?? '',
+          ...(q.note !== undefined ? { note: q.note } : {}),
+        };
       });
     }
     return out;
@@ -86,7 +91,7 @@ function createLibrary(baseCatalog, extend, uid = () => crypto.randomUUID()) {
       b.finishedAt?.replace('T', ' '),
       b.review,
       features.readingWords(b),
-      ...(b.quotes || []).flatMap((q) => [q.text, q.location]),
+      ...(b.quotes || []).flatMap((q) => [q.text, q.location, q.note]),
     ].join(' ');
   }
   function byFinished(a, b) {
@@ -95,7 +100,13 @@ function createLibrary(baseCatalog, extend, uid = () => crypto.randomUUID()) {
   function completionPatch(b, finishedAt, now = Date.now()) {
     const checked = readRecords({ finishedAt });
     if (!finishedAt) return checked;
-    return { ...checked, status: 2, shelf: true, added: b.shelf ? b.added : now };
+    return {
+      ...checked,
+      status: 2,
+      ...(b.paused ? { paused: false } : {}),
+      shelf: true,
+      added: b.shelf ? b.added : now,
+    };
   }
 
   function validate(rows, legacy = false) {
@@ -246,12 +257,12 @@ function createLibrary(baseCatalog, extend, uid = () => crypto.randomUUID()) {
     books,
     { page = 'all', filter = -1, category = '', query = '', order = 'new' } = {},
   ) {
-    const q = query.toLowerCase().trim();
+    const words = features.keywords(query);
     const result = books.filter((b) => {
       const status = page === 'rec' ? Number(b.shelf) : b.status;
       if (filter !== -1 && filter !== status) return false;
       if (category && category !== b.category) return false;
-      return !q || searchText(b).includes(q);
+      return !words.length || words.every((q) => searchText(b).includes(q));
     });
     if (page === 'plan')
       return result.sort(

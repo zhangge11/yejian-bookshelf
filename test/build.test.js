@@ -19,8 +19,23 @@ test('offline build contains the source scripts, images and license', () => {
     .split(/\r?\n/);
   assert.equal(new Set(manifestImages).size, 19);
   assert.ok(Buffer.byteLength(desktop) < 500000);
+  assert.match(
+    desktop.slice(0, 8192),
+    /default-src 'none'; script-src (?:'sha256-[A-Za-z0-9+/]{43}=' ?)+;/,
+  );
   assert.doesNotMatch(desktop, /data:image\/webp;base64,/);
   const { createHash } = require('node:crypto');
+  for (const page of [html, desktop]) {
+    const policy = page.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)[1];
+    const allowed = policy.match(/script-src ([^;]+)/)[1].split(' ');
+    const required = Array.from(
+      page.matchAll(/<script>([\s\S]*?)<\/script>/g),
+      ([, js]) =>
+        "'sha256-" + createHash('sha256').update(js.replace(/\r\n?/g, '\n')).digest('base64') + "'",
+    );
+    assert.deepEqual(allowed, required);
+    assert.match(policy, /connect-src 'none'/);
+  }
   for (const item of manifestImages) {
     const content = readFileSync(join(root, 'assets', item));
     const digest = createHash('sha256').update(content).digest('hex').slice(0, 16);

@@ -1,0 +1,851 @@
+/* Everything here inherits the active scene, including in the single-file edition. */
+:root {
+  --hit: color-mix(in srgb, var(--reading-base) 34%, var(--surface));
+  --note-rule: 2px solid color-mix(in srgb, var(--green) 38%, var(--surface));
+}
+mark {
+  background: var(--hit);
+  color: var(--ink);
+  border-radius: 3px;
+}
+.quoteNote {
+  margin: 10px 0;
+  padding: 2px 0 2px 12px;
+  border-inline-start: var(--note-rule);
+  color: var(--grey);
+  font-size: 14px;
+  line-height: 1.75;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.quoteNote b {
+  display: block;
+  color: var(--green);
+  font-size: 12px;
+  font-weight: 600;
+}
+.entryFilter {
+  flex-wrap: wrap;
+}
+.entryFilter .customSelect {
+  max-width: min(230px, 100%);
+}
+#entryBookFilter {
+  max-width: 100%;
+  text-overflow: ellipsis;
+}
+.entryFilter .search {
+  min-width: min(240px, 100%);
+}
+
+/* Select mode overlays a single focusable control, preserving each card's footprint. */
+#readingTools [data-leaf='arrange'][aria-pressed='true'] {
+  color: var(--on-green);
+  background: var(--green);
+}
+@media (min-width: 681px) and (max-width: 1140px), (max-width: 610px) {
+  #readingTools [data-leaf='arrange'] span {
+    display: none;
+  }
+}
+.arranging #books .book {
+  position: relative;
+  isolation: isolate;
+}
+.selectBook {
+  position: absolute;
+  inset: -5px;
+  z-index: 4;
+  border-radius: calc(var(--radius-cover) + 5px);
+  transition:
+    background var(--quick),
+    box-shadow var(--quick);
+}
+.selectBook:hover {
+  background: var(--field-wash);
+}
+.selectBook[aria-pressed='true'] {
+  background: var(--selection);
+  box-shadow: inset 0 0 0 2px var(--green);
+}
+.selectBook > span {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  box-shadow: var(--thumb-shadow);
+  color: var(--grey);
+  background: var(--surface);
+}
+.selectBook[aria-pressed='true'] > span {
+  color: var(--on-green);
+  background: var(--green);
+}
+.selectBook[aria-pressed='false'] svg {
+  display: none;
+}
+.selectBook[aria-pressed='false'] > span:after {
+  content: '';
+  width: 17px;
+  height: 17px;
+  border: 1.5px solid var(--faint);
+  border-radius: 50%;
+}
+.arranging #books .jacketActions {
+  visibility: hidden;
+}
+.arranging #books {
+  padding-bottom: calc(var(--dock-size, 92px) + 18px);
+}
+.arranging #timerPill {
+  bottom: calc(24px + var(--dock-size, 92px) + env(safe-area-inset-bottom));
+}
+#selectionBar {
+  position: fixed;
+  bottom: calc(12px + env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  padding: 10px 12px 10px 18px;
+  border: var(--rule);
+  background: var(--overlay);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--floating-shadow), var(--shine);
+  font-size: 0.87rem;
+  font-variant-numeric: tabular-nums;
+}
+.selectSummary,
+.selectActions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.selectSummary strong {
+  margin-right: 6px;
+  font-weight: 600;
+}
+#selectionBar button {
+  font-size: inherit;
+  min-height: 33px;
+  padding: 6px 10px;
+}
+#selectionBar button:disabled {
+  opacity: 0.58;
+  cursor: default;
+}
+#selectionBar .textBtn {
+  padding-inline: 5px;
+}
+.collectionInput {
+  border: 0;
+  padding: 0;
+  margin: 18px 0;
+  min-width: 0;
+}
+.collectionInput legend {
+  font-weight: 600;
+  padding: 0;
+  margin: 0;
+}
+.checkList {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin: 12px 0;
+  max-height: min(25vh, 220px);
+  overflow: auto;
+}
+.checkList:empty {
+  margin: 8px;
+}
+.checkList .check {
+  display: flex;
+  min-width: 0;
+  padding: 8px 10px;
+  gap: 7px;
+  align-items: center;
+  background: var(--field-wash);
+  border-radius: var(--radius-control);
+}
+.checkList .check:has(input:checked) {
+  color: var(--green);
+  background: var(--selection);
+}
+.checkList .check span {
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.checkList .check small {
+  margin-left: auto;
+  color: var(--grey);
+  font-variant-numeric: tabular-nums;
+}
+.modeOptions {
+  gap: 22px;
+  margin: 14px 0 0;
+}
+.labelManager .seg {
+  display: flex;
+  justify-content: space-around;
+  background: var(--field-wash);
+  border-radius: var(--radius-control);
+  padding: 3px;
+  gap: 3px;
+}
+.labelManager .seg button {
+  flex: 1;
+  min-height: 34px;
+  padding: 4px;
+  border-radius: var(--radius-cover);
+  font-size: 0.87rem;
+}
+.labelManager .seg button[aria-pressed='true'] {
+  color: var(--green);
+  background: var(--selected-control);
+  box-shadow: var(--thumb-shadow);
+}
+.labelList {
+  max-height: min(42vh, 440px);
+  overflow: auto;
+  margin-top: 10px;
+}
+.labelRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 0;
+  border-bottom: var(--rule);
+}
+.labelRow > span {
+  flex: 1;
+  min-width: 100px;
+  overflow-wrap: anywhere;
+}
+.labelRow button {
+  font-size: 0.86rem;
+}
+.labelRow small {
+  display: inline-block;
+  margin-left: 10px;
+  color: var(--grey);
+}
+.selectionNames,
+.listName,
+.labelRow strong,
+.entryBook {
+  overflow-wrap: anywhere;
+}
+.tastes {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+.tagCloud .listName {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.pauseChip {
+  position: absolute;
+  left: 5px;
+  top: 6px;
+  z-index: 3;
+  padding: 4px 8px;
+  color: var(--ink);
+  background: var(--overlay);
+  border-radius: var(--pill);
+  box-shadow: var(--thumb-shadow);
+  font-size: 12px;
+}
+.pauseChip:hover {
+  color: var(--on-green);
+  background: var(--green);
+}
+@media (max-width: 680px) {
+  #selectionBar {
+    max-width: calc(100vw - 16px);
+    padding: 7px 8px;
+    gap: 4px;
+    font-size: 13px;
+  }
+  #selectionBar button {
+    padding: 4px 7px;
+    min-height: 30px;
+  }
+  #selectionBar .plain svg {
+    display: none;
+  }
+  .selectActions,
+  .selectSummary {
+    gap: 4px;
+  }
+  .checkList {
+    grid-template-columns: 1fr;
+  }
+}
+@media (forced-colors: active) {
+  .selectBook[aria-pressed='true'] {
+    outline: 2px solid Highlight;
+  }
+  .selectBook > span {
+    border: 1px solid ButtonText;
+  }
+}
+
+/* The estimate uses space inside the existing resume row. */
+.resumeProgress:has(.speedHint) {
+  gap: 4px;
+}
+.resumeProgress:has(.speedHint) .resumeText {
+  flex-wrap: nowrap;
+  line-height: 1.32;
+}
+.speedHint {
+  color: var(--green);
+  font-size: 0.78rem;
+  line-height: 1.32;
+  font-variant-numeric: tabular-nums;
+}
+.metrics.yearly {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 0;
+}
+.metrics.yearly .metric {
+  padding: 0 clamp(9px, 1.7vw, 26px);
+}
+.metrics.yearly strong {
+  font-size: clamp(1.03rem, 1.55vw, 1.37rem);
+  font-variant-numeric: tabular-nums;
+}
+.heatPanel {
+  --heat-empty: color-mix(in srgb, var(--ink) 7%, var(--surface));
+  --heat-one: color-mix(in srgb, var(--green) 26%, var(--surface));
+  --heat-two: color-mix(in srgb, var(--green) 48%, var(--surface));
+  --heat-three: color-mix(in srgb, var(--green) 74%, var(--surface));
+  --heat-four: var(--green);
+  --cell: clamp(11px, 1.25vw, 19px);
+  --hg: clamp(2px, 0.22vw, 4px);
+  margin: 0 0 18px;
+}
+.heatKey {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--grey);
+}
+.heatKey span {
+  margin: 0 4px 0 16px;
+}
+.heatKey .readDot {
+  background: var(--ink);
+}
+.heatKey [data-level] {
+  height: 12px;
+  width: 12px;
+  border-radius: 3px;
+}
+.heatGrid,
+.heatHalf {
+  display: flex;
+  align-items: stretch;
+  gap: var(--hg);
+  min-width: 0;
+}
+.heatGrid {
+  margin: 12px 0;
+}
+.heatHalf {
+  flex: var(--weeks) 1 0%;
+}
+.heatHalf:first-child {
+  flex-basis: 22px;
+}
+.heatAxis,
+.heatDays {
+  display: grid;
+  gap: var(--hg);
+  grid-template-rows: 19px repeat(7, var(--cell));
+  align-items: stretch;
+}
+.heatDays {
+  grid-template-columns: repeat(var(--weeks), minmax(0, 1fr));
+  min-width: 0;
+  flex: 1;
+}
+.heatAxis {
+  grid-template-columns: 19px;
+  align-items: center;
+}
+.heatAxis:before {
+  content: '';
+}
+.heatAxis,
+.heatDays small {
+  font-size: 11px;
+  color: var(--grey);
+  white-space: nowrap;
+}
+.heatHalf + .heatHalf .heatAxis {
+  display: none;
+}
+.heatDays button {
+  display: grid;
+  place-items: center;
+  border-radius: clamp(2px, 0.27vw, 5px);
+  width: 100%;
+  padding: 0;
+  min-height: 0;
+  min-width: 0;
+}
+.heatDays button:is(:hover, :focus-visible) {
+  outline: var(--focus-ring);
+  outline-offset: 1px;
+  z-index: 1;
+}
+.heatDays i {
+  display: block;
+  width: 5px;
+  height: 5px;
+  background: var(--ink);
+  border-radius: 50%;
+}
+.heatDays [data-level='3'] i,
+.heatDays [data-level='4'] i {
+  background: var(--on-green);
+}
+.heatPanel [data-level='0'] {
+  background: var(--heat-empty);
+}
+.heatPanel [data-level='1'] {
+  background: var(--heat-one);
+}
+.heatPanel [data-level='2'] {
+  background: var(--heat-two);
+}
+.heatPanel [data-level='3'] {
+  background: var(--heat-three);
+}
+.heatPanel [data-level='4'] {
+  background: var(--heat-four);
+}
+#heatHint {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  color: var(--grey);
+}
+@media (max-width: 920px) {
+  .metrics.yearly {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    row-gap: 18px;
+  }
+  .metrics.yearly .metric:nth-child(4) {
+    border-left: 0;
+  }
+  .heatGrid {
+    flex-direction: column;
+    gap: 12px;
+  }
+  .heatHalf,
+  .heatHalf:first-child {
+    flex: none;
+  }
+  .heatHalf + .heatHalf .heatAxis {
+    display: grid;
+  }
+  .heatPanel {
+    --cell: clamp(9px, 2.5vw, 16px);
+  }
+  .heatDays small {
+    font-size: 10px;
+  }
+}
+@media (max-width: 540px) {
+  .metrics.yearly {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .metrics.yearly .metric:nth-child(odd) {
+    border-left: 0;
+  }
+  .metrics.yearly .metric:nth-child(even) {
+    border-left: var(--rule);
+  }
+  .heatPanel {
+    padding-inline: 12px;
+    --hg: 2px;
+  }
+}
+@media (forced-colors: active) {
+  .heatDays button {
+    border: 1px solid GrayText;
+  }
+  .heatDays button:not([data-level='0']) {
+    border-color: Highlight;
+    background: Highlight;
+    forced-color-adjust: none;
+  }
+  .heatDays i {
+    background: HighlightText;
+  }
+}
+
+/* Leave both the selection controls and a running timer reachable. */
+.arranging body > #toast {
+  bottom: calc(26px + var(--dock-size, 92px) + env(safe-area-inset-bottom));
+}
+.arranging body:has(#timerPill:not([hidden])) > #toast {
+  bottom: calc(84px + var(--dock-size, 92px) + env(safe-area-inset-bottom));
+}
+@media (min-width: 761px) and (max-height: 810px) {
+  .arranging #extraShelf {
+    display: none;
+  }
+}
+@media (min-width: 921px) and (max-width: 1080px) {
+  .metrics.yearly .metric {
+    padding-inline: 9px;
+  }
+  .metrics.yearly .metric span {
+    font-size: 0.805rem;
+  }
+}
+.exportNote {
+  margin-top: 14px;
+}
+.journalHead .journalLink + .journalLink {
+  margin-left: 2px;
+}
+#clipSummary {
+  font-weight: 600;
+}
+.clipPreview {
+  border-top: var(--rule);
+  padding: 10px 0;
+}
+.clipPreview strong,
+.clipPreview small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.clipPreview small {
+  color: var(--grey);
+  line-height: 1.8;
+}
+.clipPreview p {
+  margin: 6px 0 0;
+}
+#clipBooks {
+  max-height: min(27vh, 270px);
+  overflow: auto;
+}
+#clippingForm .modeOptions {
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin-top: 4px;
+}
+#clippingForm.over textarea {
+  outline: var(--focus-ring);
+}
+
+.clockModes {
+  display: flex;
+  background: var(--field-wash);
+  border-radius: var(--pill);
+  gap: 4px;
+  padding: 3px;
+  max-width: 300px;
+  margin: 12px auto;
+}
+.clockModes button {
+  flex: 1;
+  min-height: 33px;
+  border-radius: var(--pill);
+  font-size: 14px;
+}
+.clockModes button[aria-pressed='true'] {
+  background: var(--selected-control);
+  box-shadow: var(--thumb-shadow);
+  color: var(--green);
+  font-weight: 600;
+}
+.clockPresets {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 14px;
+}
+.clockPresets [data-leaf='timerMode'] {
+  padding: 6px 10px;
+  border-radius: var(--radius-control);
+  background: var(--field-wash);
+}
+.clockPresets [aria-pressed='true'] {
+  color: var(--on-green);
+  background: var(--green);
+}
+.clockPresets label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+#customMinutes {
+  width: 74px;
+  padding: 6px;
+  line-height: 1.2;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+#timerFinish {
+  color: inherit;
+  font-size: inherit;
+  white-space: nowrap;
+  min-height: 34px;
+  padding: 0 9px 0 4px;
+}
+#timerFinish:hover {
+  text-decoration: underline;
+}
+#timerPanel time {
+  white-space: nowrap;
+}
+#timerPanel {
+  flex: 1;
+}
+#timerPill:has(#timerFinish:not([hidden])) #timerPanel span {
+  max-width: min(150px, 18vw);
+}
+@media (max-width: 460px) {
+  #timerPill:has(#timerFinish:not([hidden])) #timerPanel span {
+    display: none;
+  }
+  #timerPill {
+    gap: 4px;
+    font-size: 13px;
+    max-width: calc(100vw - 15px);
+    right: 8px;
+  }
+  #timerFinish,
+  #timerToggle {
+    padding-inline: 7px;
+  }
+}
+@media (max-height: 640px) {
+  #liveClock .watchFace {
+    margin: 10px 0;
+    gap: 5px;
+  }
+  .watchFace > svg {
+    display: none;
+  }
+  #liveClock .watchFace time {
+    font-size: 2.5rem;
+  }
+  #liveClock .smallHint {
+    margin: 12px 0 7px;
+  }
+}
+
+.poster .seg {
+  max-width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px;
+}
+.poster .seg button {
+  font-size: 14px;
+  min-height: 33px;
+  padding: 6px 13px;
+}
+.poster .seg [aria-pressed='true'] {
+  color: var(--on-green);
+  background: var(--green);
+}
+.poster .foot {
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+#cardCoverChoice {
+  font-size: 14px;
+  color: var(--grey);
+}
+#clipFileName {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+@media (max-height: 640px) {
+  .poster {
+    gap: 8px;
+  }
+  .poster canvas {
+    max-height: 44dvh;
+    width: min(100%, 33dvh);
+  }
+  .poster .foot {
+    padding-top: 6px;
+  }
+}
+@media (max-width: 440px) {
+  .poster [data-palette] {
+    padding-inline: 8px;
+    font-size: 13px;
+  }
+  .poster .foot button {
+    padding-inline: 9px;
+    font-size: 14px;
+  }
+}
+
+/* Keep external updates accessible even while the rest of the page is inert. */
+#diskNotice {
+  position: sticky;
+  top: 62px;
+  z-index: 6;
+  margin: 10px auto;
+  padding: 8px 14px;
+  display: flex;
+  gap: 12px;
+  justify-content: center;
+  align-items: center;
+  background: var(--leaf-soft);
+  color: var(--ink);
+  border: var(--rule);
+  box-shadow: var(--thumb-shadow);
+  font-size: 0.88rem;
+  border-radius: var(--radius-control);
+}
+#diskNotice button {
+  flex-shrink: 0;
+  min-height: 31px;
+  padding: 5px 10px;
+  background: var(--surface);
+  color: var(--green);
+}
+dialog > #diskNotice {
+  top: 60px;
+  margin: 3px 14px;
+  z-index: 2;
+}
+.storagePath {
+  overflow-wrap: anywhere;
+  color: var(--grey);
+  font-size: 0.84rem;
+  padding: 8px 12px;
+  margin: 10px 0;
+  background: var(--field-wash);
+  border-radius: var(--radius-control);
+}
+.locationChoice {
+  display: grid;
+  text-align: left;
+  justify-content: stretch;
+  width: 100%;
+  gap: 6px;
+  padding: 14px;
+  margin: 10px 0;
+  border-radius: var(--radius-control);
+  background: var(--field-wash);
+}
+.locationChoice strong {
+  color: var(--green);
+}
+.locationChoice span {
+  font-size: 0.87rem;
+  color: var(--grey);
+}
+.locationChoice:hover {
+  background: var(--leaf-soft);
+}
+.locationChoice[data-switch='replace'] strong {
+  color: var(--warning);
+}
+
+.modeOptions .check,
+.checkList .check,
+#cardCoverChoice {
+  margin-top: 0;
+}
+.tasteTags {
+  max-height: min(20vh, 165px);
+  overflow: auto;
+}
+#arrangeForm #arrangePreview {
+  margin-top: 12px;
+}
+#arrangeForm .entryBook {
+  padding: 0;
+  background: transparent;
+  color: var(--green);
+  font-weight: 600;
+}
+#arrangeForm .foot {
+  margin-top: 12px;
+}
+#arrangeForm .modeOptions {
+  margin: 14px 0;
+}
+#arrangeForm .collectionInput {
+  margin: 12px 0;
+}
+#arrangeForm .checkList {
+  max-height: 150px;
+}
+@media (max-height: 650px) {
+  dialog:has(#arrangeForm) .inner {
+    padding-block: 12px;
+  }
+  #arrangeForm .checkList {
+    margin: 6px 0;
+    max-height: 82px;
+  }
+  #arrangeForm .checkList .check {
+    padding-block: 5px;
+  }
+  #arrangeForm .checkList:empty {
+    margin: 0;
+  }
+  #arrangeForm .selectionNames {
+    margin-top: 3px;
+    max-height: 40px;
+    overflow: auto;
+  }
+  #arrangeForm .modeOptions,
+  #arrangeForm .collectionInput {
+    margin: 8px 0;
+  }
+  #arrangeForm #arrangePreview {
+    margin: 8px 0;
+    padding: 6px 10px;
+  }
+  #arrangeForm .foot {
+    margin-top: 8px;
+  }
+  #arrangeForm .field {
+    padding-block: 7px;
+  }
+  #arrangeForm .collectionInput .smallHint {
+    display: none;
+  }
+  #clippingForm .group {
+    margin-top: 10px;
+  }
+  #clipText {
+    height: 95px;
+  }
+}

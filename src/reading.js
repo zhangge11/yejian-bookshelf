@@ -34,8 +34,29 @@ const Reading = (() => {
     );
   const roundOf = (book) => (book.priorReads?.length || 0) + 1;
   const units = ['page', 'percent'];
+  const keywords = (query) => [...new Set(query.toLowerCase().split(/\s+/u).filter(Boolean))];
+  function collectionsOf(values) {
+    check(
+      Array.isArray(values) &&
+        values.length <= 20 &&
+        values.every(
+          (v) =>
+            typeof v === 'string' &&
+            v.trim() &&
+            v.trim().length <= 40 &&
+            !/[\p{Cc}\u2028\u2029]/u.test(v),
+        ),
+      '每本书最多加入 20 个书单，名称请使用 1 到 40 个字',
+    );
+    return [...new Set(values.map((v) => v.trim()))];
+  }
   function validateReading(book) {
     const out = {};
+    if (book.collections !== undefined) out.collections = collectionsOf(book.collections);
+    if (book.paused !== undefined) {
+      check(typeof book.paused === 'boolean', '暂缓标记有误');
+      out.paused = book.status === 1 && book.paused;
+    }
     if (book.rating !== undefined) {
       check(isInt(book.rating, 5), '评分应在 0 到 5 之间');
       out.rating = book.rating;
@@ -160,6 +181,72 @@ const Reading = (() => {
       priorReads: [...(book.priorReads || []), book.finishedAt || ''],
     };
   }
+  // A page mark is an anchor, not evidence of having read from page zero.
+  // Keep same-day insertion order. Do not bridge a change of units or round.
+  function readingSpeed(book) {
+    const current = roundOf(book),
+      recent = [],
+      history = [];
+    let round,
+      previous = null,
+      seconds = 0;
+    for (const row of [...(book.sessions || [])].sort(
+      (a, b) => a.round - b.round || a.day.localeCompare(b.day),
+    )) {
+      if (row.round !== round) {
+        round = row.round;
+        previous = null;
+        seconds = 0;
+      }
+      seconds += row.seconds;
+      if (row.position === null) continue;
+      const pos = row.unit === 'page' ? row.position : null;
+      if (
+        pos !== null &&
+        previous !== null &&
+        pos > previous &&
+        seconds >= 60 &&
+        seconds <= 21600
+      ) {
+        const pages = pos - previous,
+          speed = (pages * 3600) / seconds;
+        if (speed >= 1 && speed <= 360)
+          (round === current ? recent : history).push({ pages, seconds, speed });
+      }
+      previous = pos;
+      seconds = 0;
+    }
+    const samples = recent.length ? recent : history;
+    if (!samples.length) return null;
+    const speeds = samples.map((s) => s.speed).sort((a, b) => a - b);
+    const median = speeds[Math.floor(speeds.length / 2)];
+    const valid =
+      samples.length < 3
+        ? samples
+        : samples.filter((s) => s.speed >= median / 4 && s.speed <= median * 4);
+    const pace =
+      (3600 * valid.reduce((n, s) => n + s.pages, 0)) / valid.reduce((n, s) => n + s.seconds, 0);
+    const p = progress(book);
+    const left =
+      p.unit === 'page' && p.position !== null && p.total > p.position && book.status !== 2
+        ? p.total - p.position
+        : null;
+    return {
+      pagesPerHour: Math.round(pace),
+      remainingSeconds: left === null ? null : Math.ceil((left * 3600) / pace),
+      samples: valid.length,
+      historical: !recent.length,
+    };
+  }
+  function speedText(book) {
+    if (book.status !== 1) return '';
+    const speed = readingSpeed(book);
+    if (!speed) return '';
+    const s = speed.remainingSeconds;
+    const time =
+      s === null ? '' : s < 3600 ? Math.ceil(s / 60) + ' 分钟' : Math.round(s / 360) / 10 + ' 小时';
+    return '约 ' + speed.pagesPerHour + ' 页/小时' + (time ? ' · 预计还需 ' + time + '读完' : '');
+  }
   function record(
     book,
     row,
@@ -180,6 +267,7 @@ const Reading = (() => {
       check(row.round === roundOf(book) && !book.finishedAt, '已有读完日期，请在详情中修改');
       patch.finishedAt = row.day;
       patch.status = 2;
+      if (book.paused) patch.paused = false;
     } else if (book.status === 0 && row.round === roundOf(book)) patch.status = 1;
     return patch;
   }
@@ -203,6 +291,8 @@ const Reading = (() => {
   }
   const matches = (book, filter) =>
     (!filter.favorite || book.favorite) &&
+    (!filter.collection || book.collections?.includes(filter.collection)) &&
+    (!filter.paused || (book.status === 1 && book.paused)) &&
     (!filter.tag || book.tags?.includes(filter.tag)) &&
     (!filter.rating || book.rating >= filter.rating) &&
     (!filter.quotes || book.quotes?.length) &&
@@ -210,6 +300,7 @@ const Reading = (() => {
   function readingWords(b) {
     return [
       ...(b.tags || []),
+      ...(b.collections || []),
       ...(b.sessions || []).map((row) => row.day + ' ' + row.note),
       ...(b.priorReads || []),
     ].join(' ');
@@ -240,6 +331,35 @@ const Reading = (() => {
   };
   const elapsed = (timer, now = Date.now()) =>
     Math.max(0, Math.floor((timer.ms + (timer.start ? Math.max(0, now - timer.start) : 0)) / 1000));
+  function timerView(timer, now = Date.now()) {
+    const seconds = elapsed(timer, now);
+    const countdown = Number.isSafeInteger(timer.target) && timer.target > 0;
+    const done = countdown && seconds >= timer.target;
+    const duration = done ? timer.target : seconds;
+    return {
+      duration,
+      countdown,
+      done,
+      display: clock(countdown ? timer.target - duration : duration),
+    };
+  }
+  function timerMode(timer, minutes, now = Date.now()) {
+    check(isInt(minutes, 1440), '请填写 1 到 1440 之间的整数分钟数');
+    const state = timerView(timer, now);
+    if (!state.done && (timer.minutes || 0) === minutes) return { ...timer };
+    const next = { ...timer };
+    delete next.target;
+    delete next.minutes;
+    if (state.done) {
+      next.start = now;
+      next.ms = state.duration * 1000;
+    }
+    if (minutes) {
+      next.target = state.duration + minutes * 60;
+      next.minutes = minutes;
+    }
+    return next;
+  }
   const pad = (n) => String(n).padStart(2, '0');
   const clock = (s) =>
     [Math.floor(s / 3600), Math.floor((s % 3600) / 60), s % 60].map(pad).join(':');
@@ -303,19 +423,70 @@ const Reading = (() => {
       dates: Array.from({ length: last.getUTCDate() }, (_, i) => period + '-' + pad(i + 1)),
     };
   }
+  // Local date strings, UTC arithmetic: even 23- and 25-hour days occupy one cell.
+  function heatmap(days, year, today) {
+    const first = String(year).padStart(4, '0') + '-01-01';
+    check(validDate(first) && validDate(today), '日期有误');
+    const start = dateAt(first),
+      offset = (start.getUTCDay() + 6) % 7;
+    const count = validDate(first.slice(0, 4) + '-02-29') ? 366 : 365;
+    let run = 0,
+      longest = 0,
+      streak = 0;
+    const cells = Array.from({ length: count }, (_, i) => {
+      const day = new Date(+start + i * dayMs).toISOString().slice(0, 10);
+      const events = days.get(day) || [];
+      const seconds = events.reduce((t, e) => t + (e.session?.seconds || 0), 0);
+      const finished = new Set(events.filter((e) => e.at).map((e) => e.book.id)).size;
+      const level = !events.length
+        ? 0
+        : seconds < 900
+          ? 1
+          : seconds < 1800
+            ? 2
+            : seconds < 3600
+              ? 3
+              : 4;
+      run = level && day <= today ? run + 1 : 0;
+      longest = Math.max(longest, run);
+      return {
+        day,
+        seconds,
+        finished,
+        level,
+        week: Math.floor((i + offset) / 7),
+        weekday: (i + offset) % 7,
+      };
+    });
+    // A streak ending yesterday can still be continued until today's end.
+    let t = +dateAt(today);
+    if (!days.get(today)?.length) t -= dayMs;
+    while (days.get(new Date(t).toISOString().slice(0, 10))?.length) {
+      streak++;
+      t -= dayMs;
+    }
+    return { cells, weeks: Math.ceil((count + offset) / 7), longest, streak };
+  }
   const extractIndex = new WeakMap();
   function indexedEntries(book) {
     if (extractIndex.has(book)) return extractIndex.get(book);
-    const base = [book.title, book.author, book.category, ...(book.tags || [])]
+    const base = [
+      book.title,
+      book.author,
+      book.category,
+      ...(book.tags || []),
+      ...(book.collections || []),
+    ]
       .join(' ')
       .toLowerCase();
     const rows = [];
-    function append(kind, text, location = '', idx = null) {
+    function append(kind, text, location = '', idx = null, note = '') {
       if (!text) return;
       const entry = { book, kind, text, location, idx };
-      rows.push({ entry, value: base + ' ' + (text + ' ' + location).toLowerCase() });
+      if (note) entry.note = note;
+      rows.push({ entry, value: base + ' ' + (text + ' ' + location + ' ' + note).toLowerCase() });
     }
-    (book.quotes || []).forEach((q, index) => append('quote', q.text, q.location, index));
+    (book.quotes || []).forEach((q, index) => append('quote', q.text, q.location, index, q.note));
     append('review', book.review);
     append('notes', book.notes);
     for (const s of sessionList(book))
@@ -323,10 +494,12 @@ const Reading = (() => {
     extractIndex.set(book, rows);
     return rows;
   }
-  function entries(books, type = 'all', search = '') {
-    const words = search.trim().toLowerCase().split(/\s+/);
+  function entries(books, type = 'all', search = '', bookId = '') {
+    const words = keywords(search);
     const list = [];
-    for (const book of [...books].sort((a, b) => b.updated - a.updated)) {
+    for (const book of books
+      .filter((b) => !bookId || b.id === bookId)
+      .sort((a, b) => b.updated - a.updated)) {
       for (const { entry, value } of indexedEntries(book)) {
         if ((type === 'all' || type === entry.kind) && words.every((q) => value.includes(q)))
           list.push(entry);
@@ -335,6 +508,8 @@ const Reading = (() => {
     return list;
   }
   return {
+    keywords,
+    collectionsOf,
     validDate,
     validStamp,
     latestFinish,
@@ -344,6 +519,9 @@ const Reading = (() => {
     pack,
     roundOf,
     progress,
+    readingSpeed,
+    speedText,
+    heatmap,
     record,
     startAgain,
     planPace,
@@ -357,6 +535,8 @@ const Reading = (() => {
     candidates,
     minutesText,
     elapsed,
+    timerView,
+    timerMode,
     clock,
     timeline,
     summary,

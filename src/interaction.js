@@ -3,7 +3,7 @@
 // Small, dependency-free adapters shared by both editions and their tests.
 const Interaction = (() => {
   const forms =
-    '#journalEditor,#readLog,#editor,#tasteForm,#schedule,#goalForm,#batchEntry,#pastRead,#template,#weekPlanner';
+    '#journalEditor,#readLog,#editor,#tasteForm,#schedule,#goalForm,#batchEntry,#pastRead,#template,#weekPlanner,#clippingForm,#arrangeForm,#labelForm';
   const sortKey = 'yejian.books.v2.sort';
   function sortPreference(options, storage = () => localStorage) {
     const valid = (name) => (options.includes(name) ? name : 'new');
@@ -55,6 +55,7 @@ const Interaction = (() => {
     const old = rows.find((b) => b.id === id);
     if (!old || ![0, 1, 2].includes(status) || old.status === status) return null;
     const book = { ...old, status, updated: now };
+    if (status !== 1 && book.paused) book.paused = false;
     const next = rows.map((b) => (b === old ? book : b));
     return {
       book,
@@ -69,6 +70,49 @@ const Interaction = (() => {
     };
   }
 
+  // Only replace text nodes in the requested fields. Neither a search string
+  // nor a passage is ever interpreted as markup or a regular expression.
+  function highlighter(query) {
+    const words = [...new Set(query.trim().split(/\s+/u).filter(Boolean))];
+    if (!words.length || query.length > 4096) return null;
+    const escape = (word) => word.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&');
+    const pattern = new RegExp(
+      words
+        .sort((a, b) => b.length - a.length)
+        .map(escape)
+        .join('|'),
+      'giu',
+    );
+    return (text) => {
+      const parts = [];
+      let cursor = 0;
+      for (const match of text.matchAll(pattern)) {
+        if (match.index > cursor) parts.push([text.slice(cursor, match.index), false]);
+        parts.push([match[0], true]);
+        cursor = match.index + match[0].length;
+      }
+      if (cursor < text.length) parts.push([text.slice(cursor), false]);
+      return parts;
+    };
+  }
+  function highlight(root, selector, query) {
+    const split = highlighter(query);
+    if (!split) return;
+    for (const field of root.querySelectorAll(selector)) {
+      for (const node of [...field.childNodes]) {
+        if (node.nodeType !== Node.TEXT_NODE) continue;
+        const parts = split(node.data);
+        if (!parts.some(([, matched]) => matched)) continue;
+        const fragment = document.createDocumentFragment();
+        for (const [value, matched] of parts) {
+          const child = matched ? document.createElement('mark') : document.createTextNode('');
+          child.textContent = value;
+          fragment.append(child);
+        }
+        node.replaceWith(fragment);
+      }
+    }
+  }
   function snapshot(message) {
     if (message === 'missing\n') return { revision: null, raw: null };
     if (typeof message !== 'string' || !/^[a-f0-9]{64}\n/.test(message))
@@ -114,6 +158,14 @@ const Interaction = (() => {
     const ext = file?.name?.split('.').pop()?.toLowerCase();
     const mime = file?.type?.toLowerCase();
     if (!file?.size || !file.name.includes('.')) return false;
+    if (kind === 'clippings')
+      return (
+        ['md', 'txt'].includes(ext) &&
+        file.size <= 8 * 1024 * 1024 &&
+        ['', 'text/plain', 'text/markdown', 'text/x-markdown', 'application/octet-stream'].includes(
+          mime,
+        )
+      );
     if (kind === 'json')
       return (
         ext === 'json' &&
@@ -137,6 +189,8 @@ const Interaction = (() => {
     return starts([82, 73, 70, 70]) && starts([87, 69, 66, 80], 8);
   }
   return {
+    highlighter,
+    highlight,
     forms,
     sortPreference,
     bindSearch,

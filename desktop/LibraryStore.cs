@@ -19,14 +19,18 @@ namespace Yejian
         [DispId(4)] string Snapshot(string id);
         [DispId(5)] void OpenFolder();
         [DispId(6)] bool Export(string name, string base64);
+        [DispId(7)] bool CopyPng(string base64);
+        [DispId(8)] string StorageInfo();
+        [DispId(9)] string InspectLocation(string ticket);
+        [DispId(10)] string SwitchLocation(string ticket, string mode, string expectedRevision, string seed);
     }
 
     [ComVisible(true), ClassInterface(ClassInterfaceType.None), ComDefaultInterface(typeof(ILibraryStore))]
-    public sealed class LibraryStore : ILibraryStore
+    public sealed partial class LibraryStore : ILibraryStore
     {
         private readonly string root;
-        private readonly string current;
-        private readonly string backups;
+        private string current;
+        private string backups;
         private readonly object gate = new object();
         private bool closing;
 
@@ -43,10 +47,8 @@ namespace Yejian
         {
             export = save;
             root = Path.GetFullPath(folder);
-            current = Path.Combine(root, "library.json");
-            backups = Path.Combine(root, "Backups");
             Directory.CreateDirectory(root);
-            Directory.CreateDirectory(backups);
+            LoadLocation();
         }
 
         // One read returns both the exact-byte revision and the payload. No copy of
@@ -57,20 +59,14 @@ namespace Yejian
             {
                 try
                 {
-                    byte[] bytes=File.ReadAllBytes(current);
-                    int offset=bytes.Length>=3 && bytes[0]==0xef && bytes[1]==0xbb && bytes[2]==0xbf ? 3 : 0;
-                    string raw;
-                    try { raw=Utf8.GetString(bytes,offset,bytes.Length-offset); }
-                    catch(DecoderFallbackException ex)
-                    {
-                        // Lock normal editing but keep the exact revision available for
-                        // an explicit restore. The original bytes are backed up verbatim.
-                        Diagnostics.Log(root,"read-encoding",ex);
-                        raw=" ";
-                    }
-                    return Revision.Digest(bytes)+"\n"+(raw.Length==0 ? " " : raw);
+                    if(locationProblem)throw new IOException();
+                    return SnapshotBytes(File.ReadAllBytes(current));
                 }
-                catch(FileNotFoundException) { return Revision.Missing+"\n"; }
+                catch(FileNotFoundException)
+                {
+                    if(!IsDefault) throw new IOException();
+                    return Revision.Missing+"\n";
+                }
                 catch(Exception ex) { Diagnostics.Log(root,"read",ex); throw; }
             }
         }
@@ -175,6 +171,7 @@ namespace Yejian
             lock (gate)
             {
                 if(closing) return "窗口正在关闭，未写入书单。";
+                if(locationProblem) return "书库位置不可用，请在设置中检查。";
                 string operation=replacing ? "restore" : "save";
                 try
                 {
@@ -214,7 +211,7 @@ namespace Yejian
                 catch (RevisionConflict ex)
                 {
                     Diagnostics.Log(root,operation,ex);
-                    return "数据文件在另一处更新过。请重新打开页间，避免覆盖新记录。";
+                    return "RevisionConflict";
                 }
                 catch (Exception ex)
                 {
@@ -235,7 +232,8 @@ namespace Yejian
 
         public void OpenFolder()
         {
-            Process.Start(new ProcessStartInfo { FileName = root, UseShellExecute = true, Verb = "open" });
+            if(!locationProblem && Directory.Exists(active))
+                Process.Start(new ProcessStartInfo { FileName = active, UseShellExecute = true, Verb = "open" });
         }
     }
 }

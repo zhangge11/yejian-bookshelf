@@ -23,7 +23,9 @@ const Bookshelf = (() => {
     return { percent: p.percent, caption, recent, day };
   }
   function inProgress(list) {
-    return list.filter((b) => b.shelf && b.status === 1).sort((a, b) => b.updated - a.updated);
+    return list
+      .filter((b) => b.shelf && b.status === 1 && !b.paused)
+      .sort((a, b) => b.updated - a.updated);
   }
   function mount(api) {
     const { $, esc, button, mark, cover, localDay, actions, page, selectState, toast, logger } =
@@ -146,6 +148,18 @@ const Bookshelf = (() => {
     };
 
     const timerLabel = (id) => (logger.getTimer()?.book === id ? '查看计时' : '计时');
+    function updateWatch(el, book) {
+      if (!el || !book) return;
+      const label = timerLabel(book.id);
+      const text = el.querySelector('.timerLabel');
+      if (text && text.textContent !== label) text.textContent = label;
+      if (el.title !== label) el.title = label;
+      const desc = label + '《' + book.title + '》';
+      if (el.getAttribute('aria-label') !== desc) el.setAttribute('aria-label', desc);
+    }
+    function syncWatch(card, book) {
+      updateWatch(card.querySelector('.jacketActions [data-leaf="watch"]'), book);
+    }
     // Starting or discarding a timer does not re-render the library. Keep both
     // shortcuts current without rebuilding cards or doing any work per tick.
     $('#timerPill').addEventListener('timerchange', ({ detail }) => {
@@ -153,15 +167,7 @@ const Bookshelf = (() => {
         '.resumeActions [data-leaf="watch"], .jacketActions [data-leaf="watch"]',
       )) {
         if (el.dataset.b !== detail.previous && el.dataset.b !== detail.active) continue;
-        const book = api.find(el.dataset.b);
-        if (!book) continue;
-        const label = timerLabel(book.id);
-        const text = el.querySelector('.timerLabel');
-        if (text) text.textContent = label;
-        else {
-          el.title = label;
-          el.setAttribute('aria-label', label + '《' + book.title + '》');
-        }
+        updateWatch(el, api.find(el.dataset.b));
       }
     });
     function jacket(book, art, grid) {
@@ -170,7 +176,8 @@ const Bookshelf = (() => {
         button(
           action,
           book,
-          mark(symbol, 17),
+          mark(symbol, 17) +
+            (action === 'watch' ? '<span class="timerLabel" hidden>' + label + '</span>' : ''),
           'jacketAction',
           '',
           ' title="' + label + '" aria-label="' + label + '《' + caption + '》"',
@@ -193,6 +200,16 @@ const Bookshelf = (() => {
       return (
         '<div class="jacket">' +
         art +
+        (book.status === 1 && book.paused
+          ? button(
+              'holdBook',
+              book,
+              '暂缓',
+              'pauseChip',
+              '',
+              ' title="恢复在读" aria-label="恢复在读《' + caption + '》"',
+            )
+          : '') +
         badge +
         line +
         '<div class="jacketActions" role="group" aria-label="快捷操作">' +
@@ -233,6 +250,7 @@ const Bookshelf = (() => {
     function resumeMarkup() {
       const b = queue[resumeIndex];
       const p = progressInfo(b, localDay());
+      const estimate = R.speedText(b);
       const info = p.recent || R.planPace(b, localDay()) || '还没有阅读记录';
       const title = esc(b.title);
       const caption = esc(p.caption || '尚未记录进度');
@@ -266,7 +284,15 @@ const Bookshelf = (() => {
             '"') +
         '><i style="width:' +
         (p.percent ?? 0) +
-        '%"></i></div></div></div>' +
+        '%"></i></div>' +
+        (estimate
+          ? '<span class="speedHint ellipsis" title="' +
+            esc(estimate) +
+            '">' +
+            esc(estimate) +
+            '</span>'
+          : '') +
+        '</div></div>' +
         '<div class="resumeActions">' +
         button('log', b, mark('edit', 16) + '记进度', 'plain') +
         button('watch', b, mark('watch', 17) + action, 'primary') +
@@ -295,7 +321,7 @@ const Bookshelf = (() => {
       $('.resume').innerHTML = resumeMarkup();
       if (focus) $('.bookSwitch [data-value="' + direction + '"]').focus({ preventScroll: true });
     };
-    return { controls, jacket, resume };
+    return { controls, jacket, resume, syncWatch };
   }
   return { mount, progressInfo, inProgress };
 })();

@@ -80,6 +80,22 @@ function createDialogs({ dialog, icon, esc, notice }) {
     if (!dirty()) return proceed();
     ask('放弃未保存的修改？', '当前表单的改动还没有保存到书单。', '放弃修改', proceed, true);
   }
+  // The host never waits synchronously for a human decision or a COM callback.
+  // An existing prompt stays on top even after a second Alt+F4.
+  if (window.yejianDesktop) {
+    window.yejianMayClose = () => {
+      if (!dirty()) return true;
+      if (!choice())
+        ask(
+          '放弃未保存的修改并退出？',
+          '表单里的修改还没有写入书库。',
+          '放弃并退出',
+          () => window.chrome.webview.postMessage('yejian-exit|discard'),
+          true,
+        );
+      return false;
+    };
+  }
   const dismiss = () => leave(() => dialog.close());
   backdrop(dialog, dismiss);
   dialog.addEventListener('cancel', (e) => {
@@ -165,5 +181,5 @@ function createDialogs({ dialog, icon, esc, notice }) {
     }
   }
 
-  return { modal, ask, dirty, notify };
+  return { modal, ask, dirty, notify, hideNotice };
 }

@@ -15,8 +15,8 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyTitle("页间")]
 [assembly: AssemblyDescription("个人书架与阅读手记")]
 [assembly: AssemblyProduct("页间 · Yejian")]
-[assembly: AssemblyVersion("2.2.0.0")]
-[assembly: AssemblyFileVersion("2.2.0.0")]
+[assembly: AssemblyVersion("2.3.0.0")]
+[assembly: AssemblyFileVersion("2.3.0.0")]
 [assembly: ComVisible(false)]
 
 namespace Yejian
@@ -144,6 +144,7 @@ namespace Yejian
         private LibraryStore store;
         private int pending;
         private bool closeAfterSaving;
+        private bool pageReady, checkingClose, approvedClose;
         [DllImport("user32.dll")] private static extern uint GetDpiForWindow(IntPtr window);
         internal BookshelfWindow()
         {
@@ -226,17 +227,19 @@ namespace Yejian
                             if (!a.IsSuccess) throw new InvalidOperationException("无法读取程序内置的书架页面。");
                             string ready = await core.ExecuteScriptAsync("Boolean(window.yejianDesktop && document.querySelector('#heading')?.textContent && document.documentElement.classList.contains('desktop'))");
                             if (ready!="true") throw new InvalidOperationException("本机保存组件未连接，未写入任何数据。");
+                            pageReady=true;
+                            CheckDisk();
                             view.AllowExternalDrop = true;
                             status.Hide();view.BringToFront();view.Focus();
 #if TEST
                             await Exercise(core);
 #endif
                         }
-                        catch(Exception error) { if (!IsDisposed) { Program.Error(error); Close(); } }
+                        catch(Exception error) { if (!IsDisposed) { Program.Error(error); CloseInternal(); } }
                     };
                     core.Navigate(Origin);
                 }
-                catch(Exception error) { if (!IsDisposed) { Program.Error(error); Close(); } }
+                catch(Exception error) { if (!IsDisposed) { Program.Error(error); CloseInternal(); } }
             };
         }
 
@@ -266,13 +269,54 @@ namespace Yejian
             if(msg.Msg==0x02E0 && IsHandleCreated && !IsDisposed)FitWindow(false); // WM_DPICHANGED
         }
 
+        private void CloseInternal()
+        {
+            if (IsDisposed || Disposing) return;
+            approvedClose = true;
+            Close();
+        }
+
+        private async void CheckClose()
+        {
+            if (IsDisposed || Disposing) return;
+            bool allow=false;
+            try
+            {
+                var result=await view.CoreWebView2.ExecuteScriptAsync("window.yejianMayClose()");
+                if (IsDisposed || Disposing) return;
+                if(result!="true" && result!="false") throw new InvalidOperationException();
+                allow=result=="true";
+            }
+            catch (Exception ex)
+            {
+                if (IsDisposed || Disposing) return;
+                Diagnostics.Log(Program.Data,"close-check",ex);
+                allow=MessageBox.Show(this,"暂时无法检查表单。放弃未保存的修改并退出？","页间",
+                    MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)==DialogResult.Yes;
+            }
+            finally { checkingClose=false; }
+            if(allow) CloseInternal();
+        }
+
         protected override void OnFormClosing(FormClosingEventArgs args)
         {
-            if (pending > 0)
+            // Only a user request can initiate an asynchronous confirmation.
+            // System shutdown and disposal must not depend on a live renderer.
+            bool user=args.CloseReason==CloseReason.UserClosing;
+            if (user && pending > 0)
             {
                 args.Cancel = true;
                 closeAfterSaving = true;
                 Text = "页间 · 正在完成导出";
+            }
+            else if (user && pageReady && !approvedClose)
+            {
+                args.Cancel=true;
+                if(!checkingClose)
+                {
+                    checkingClose=true;
+                    BeginInvoke(new Action(CheckClose));
+                }
             }
             base.OnFormClosing(args);
             if(!args.Cancel)
@@ -362,7 +406,8 @@ namespace Yejian
                     picker.RestoreDirectory=true;
                     if(picker.ShowDialog(this)!=DialogResult.OK)return;
                     chosen=Path.GetFullPath(picker.FileName);
-                    if(!Path.GetExtension(chosen).Equals(ext,StringComparison.OrdinalIgnoreCase) ||
+                    if(store.IsLibraryFile(chosen) ||
+                       !Path.GetExtension(chosen).Equals(ext,StringComparison.OrdinalIgnoreCase) ||
                        chosen.StartsWith(Program.Data+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase))
                     {
                         state="blocked";
@@ -382,7 +427,12 @@ namespace Yejian
             {
                 pending--;
                 Receipt(state,chosen);
-                if(pending==0 && closeAfterSaving) Close();
+                if(pending==0 && closeAfterSaving && !IsDisposed && !Disposing)
+                {
+                    closeAfterSaving=false;
+                    Text=IdleTitle;
+                    Close();
+                }
             }
         }
     }

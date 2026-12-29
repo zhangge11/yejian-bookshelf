@@ -223,7 +223,10 @@ namespace Yejian
                 addEventListener('error',e=>probes.issues.push(e.message||'resource error'),true);
                 addEventListener('unhandledrejection',e=>probes.issues.push(String(e.reason)));
                 addEventListener('securitypolicyviolation',e=>probes.issues.push(e.violatedDirective));
-                chrome.webview.addEventListener('message',e=>probes.receipts.push(e.data));");
+                chrome.webview.addEventListener('message',e=>{
+                  if(e.data?.type==='yejian-export')probes.receipts.push(e.data);
+                  if(e.data?.type==='yejian-disk')probes.disk=e.data.revision;
+                });");
         }
 
         private async Task Until(CoreWebView2 core,string condition,string step)
@@ -336,6 +339,22 @@ namespace Yejian
             await AssertScript(core,@"document.querySelector('#timerToggle').click();return true;","timer resume");
             await Task.Delay(120);
             if(Text==IdleTitle) throw new Exception("Resumed title not restored");
+            await AssertScript(core,@"const q=s=>document.querySelector(s);
+                q('#timerPanel').click();
+                q('.clockModes [data-value=""25""]').click();q('.clockPresets [data-value=""45""]').click();
+                q('#customMinutes').value=1;q('[data-leaf=timerSetup]').click();
+                return q('#timerPanel').innerText.includes('倒计时') && q('#liveClock time').textContent.startsWith('00:0');","countdown modes");
+            await Task.Delay(250);
+            if(!Text.Contains("倒计时"))throw new Exception("Countdown title missing: "+Text);
+            if(Environment.GetEnvironmentVariable("YEJIAN_TEST_FRAMES")=="1") CaptureFrame("countdown");
+            await AssertScript(core,@"probes.now=Date.now;Date.now=()=>probes.now()+65000;return true;","advance isolated clock");
+            await Until(core,"!document.querySelector('#timerFinish').hidden && document.querySelector('#liveClock').innerText.includes('倒计时结束')","countdown completion");
+            await Task.Delay(120);
+            if(!Text.Contains("倒计时结束"))throw new Exception("Missing completion title");
+            await AssertScript(core,@"const q=s=>document.querySelector(s);
+                Date.now=probes.now;
+                q('#liveClock [data-value=""0""]').click();q('[data-leaf=minimize]').click();
+                return q('#timerFinish').hidden && q('#timerPill time').textContent.startsWith('00:01');","preserve elapsed time");
             await AssertScript(core,@"const q=s=>document.querySelector(s);
                 q('#timerPanel').click();q('[data-leaf=discardTimer]').click();q('#ok').click();
                 chrome.webview.postMessage('yejian-timer|87:99|Bad');
@@ -528,6 +547,159 @@ namespace Yejian
             File.AppendAllText(Path.Combine(Program.Data,"drop.txt"),"WebView2 file drop: PNG, dirty guard, JSON preview, HTML rejected, no write."+Environment.NewLine);
         }
 
+        private async Task CaptureDialog(CoreWebView2 core,string name)
+        {
+            if(Environment.GetEnvironmentVariable("YEJIAN_TEST_FRAMES")!="1")return;
+            await Task.Delay(300);
+            using(var capture=File.Create(Path.Combine(Program.Data,"dialog-"+name+".png")))
+                await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,capture);
+        }
+
+        private async Task CheckEditProtection(CoreWebView2 core)
+        {
+            var original=store.Read();
+            await AssertScript(core,@"const q=s=>document.querySelector(s);
+                q('[data-page=all]').click();q('article .art').click();q('dialog [data-do=edit]').click();
+                const title=q('#title'), plain=new DataTransfer();
+                plain.setData('text/plain','untouched');
+                if(!title.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,clipboardData:plain,cancelable:true})))return false;
+                const canvas=document.createElement('canvas');canvas.width=160;canvas.height=240;
+                const paint=canvas.getContext('2d');paint.fillStyle='teal';paint.fillRect(0,0,160,240);
+                const bytes=Uint8Array.from(atob(canvas.toDataURL('image/png').split(',')[1]),c=>c.charCodeAt(0));
+                const image=new DataTransfer();image.items.add(new File([bytes],'image.png',{type:'image/png'}));
+                return !title.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,clipboardData:image,cancelable:true}));","plain and image clipboard paste");
+            await Until(core,@"document.querySelector('#editor').dataset.coverChanged==='true' &&
+                document.querySelector('#toast').textContent.includes('已粘贴封面')","pasted image compressed");
+            await AssertScript(core,@"const url=document.querySelector('#upload .cover').style.backgroundImage.slice(5,-2);
+                const art=new Image();art.onload=()=>probes.cover=[art.naturalWidth,art.naturalHeight];art.src=url;
+                return url.startsWith('data:image/webp');","pasted WebP");
+            await Until(core,"probes.cover?.join('x')==='420x630'","cover dimensions");
+            await CaptureDialog(core,"cover");
+            // A queued export drains first. Its Close() re-enters the guard only once.
+            QueueExport("页间-关闭校验.md",System.Text.Encoding.UTF8.GetBytes("pending export"));
+            Close();
+            if(!closeAfterSaving || pending!=1 || checkingClose)throw new Exception("Queued export did not defer close");
+            await Until(core,"document.getElementById('questionTitle')?.textContent==='放弃未保存的修改并退出？'","dirty form user close");
+            if(closeAfterSaving || pending!=0 || lastReceipt!="saved" || File.ReadAllText(exportFile)!="pending export")
+                throw new Exception("Closing lost queued export");
+            await CaptureDialog(core,"dirty");
+            Close();
+            await Task.Delay(140);
+            await AssertScript(core,@"const q=s=>document.querySelector(s);
+                if(document.querySelectorAll('#question').length!==1)return false;
+                q('#stay').click();
+                if(!q('dialog').open || q('#editor').dataset.coverChanged!=='true')return false;
+                q('#close').click();q('#proceed').click();return !q('dialog').open;","cancel exit keeps pasted cover");
+            if(store.Read()!=original)throw new Exception("Discarded editor wrote data");
+        }
+
+        private async Task ChooseTestLocation(CoreWebView2 core,string directory,string action)
+        {
+            simulatedLocation=directory;
+            string command=directory==null?"resetLocation":"pickLocation";
+            await AssertScript(core,@"const q=s=>document.querySelector(s);
+                q('#settings').click();q('[data-leaf="+command+@"]').click();return true;","open location preview");
+            await Until(core,"document.querySelector('[data-switch="+action+"]')","location action "+action);
+            if(action=="replace")await CaptureDialog(core,"location");
+            await AssertScript(core,@"const q=s=>document.querySelector(s);
+                const b=q('[data-switch="+action+@"]');b.click();
+                if(q('#question'))q('#proceed').click();
+                if(q('dialog').open) throw Error(q('#toast').textContent||q('#modalTitle').textContent);
+                return true;","select "+action);
+        }
+        private static void CheckUnavailableLocation(string seed)
+        {
+            var root=Path.Combine(Program.Data,"Offline-"+Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(root);
+            var pointer=Path.Combine(root,"storage.json");
+            var offline=Path.Combine(root,"Unavailable");
+            var serializer=new System.Web.Script.Serialization.JavaScriptSerializer();
+            File.WriteAllText(pointer,serializer.Serialize(new {directory=offline}));
+            var data=new LibraryStore(root);
+            bool failed=false;
+            try {data.Read();}catch(IOException){failed=true;}
+            if(!failed || data.Write("missing",seed,false).StartsWith("ok:") ||
+                Directory.Exists(offline) || File.Exists(Path.Combine(root,"library.json")))
+                throw new Exception("Disconnected directory silently wrote a library");
+            var ticket=data.SelectLocation(null);
+            if(data.InspectLocation(ticket)!="missing\n" ||
+               data.SwitchLocation(ticket,"copy","missing",seed).StartsWith("ok:") || !File.Exists(pointer))
+                throw new Exception("Disconnected directory treated as empty");
+            ticket=data.SelectLocation(null);
+            data.InspectLocation(ticket);
+            if(!data.SwitchLocation(ticket,"new","missing",seed).StartsWith("ok:") ||
+               Body(data.Read())!=seed || File.Exists(pointer) || Directory.Exists(offline))
+                throw new Exception("Explicit local recovery failed");
+            data.FinishWrites();
+        }
+        private async Task CheckLocationFlow(CoreWebView2 core)
+        {
+            var original=store.Read();
+            var pointer=Path.Combine(Program.Data,"storage.json");
+            var folder=Path.Combine(Program.Data,"Sync-"+Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(folder);
+            var file=Path.Combine(folder,"library.json");
+            var utf=new System.Text.UTF8Encoding(false);
+            bool denied=false;
+            try{store.SelectLocation(AppDomain.CurrentDomain.BaseDirectory);}catch(UnauthorizedAccessException){denied=true;}
+            if(!denied || store.SwitchLocation("stale","use","missing","").StartsWith("ok:"))throw new Exception("Invalid location ticket");
+            await ChooseTestLocation(core,folder,"copy");
+            if(!store.IsLibraryFile(file) || store.IsLibraryFile(Path.Combine(folder,"backup.json")))
+                throw new Exception("Active library must not be an export destination");
+            if(!File.Exists(pointer) || !File.Exists(file) || store.Read()!=original ||
+                Directory.GetFileSystemEntries(folder).Length!=1)throw new Exception("Copy or storage pointer");
+            var reopened=new LibraryStore(Program.Data);
+            if(reopened.Read()!=original || reopened.StorageInfo()!=store.StorageInfo())throw new Exception("Reopen pointer");
+            reopened.FinishWrites();
+
+            await AssertScript(core,@"const q=s=>document.querySelector(s);
+                q('article .art').click();q('dialog [data-do=review]').click();
+                return !!q('#entryText');","open editor during sync");
+            await AssertScript(core,@"const t=document.querySelector('#entryText');
+                t.value='Unsaved form during sync';t.dispatchEvent(new Event('input',{bubbles:true}));return true;","edit after initial form snapshot");
+            var external=Body(original).Replace("Desktop quote test","Sync change 23");
+            File.WriteAllText(file,external,utf);
+            OnActivated(EventArgs.Empty);
+            await Until(core,@"!document.querySelector('#diskNotice')?.hidden &&
+                !!document.querySelector('dialog #reloadLibrary')","external revision notification");
+            await CaptureDialog(core,"reload");
+            await AssertScript(core,@"const q=s=>document.querySelector(s);
+                q('#reloadLibrary').click();q('#stay').click();
+                if(q('#entryText').value!=='Unsaved form during sync')return false;
+                q('#reloadLibrary').click();q('#proceed').click();
+                if(q('dialog').open)return false;
+                q('article .art').click();const updated=q('blockquote').textContent;
+                q('#close').click();return updated==='Sync change 23';","confirm guarded hot reload");
+
+            var newer=external.Replace("Sync change 23","Newer content 23");
+            File.WriteAllText(file,newer,utf);
+            await AssertScript(core,@"const q=s=>document.querySelector(s),s=q('[data-state]');
+                s.value='2';s.dispatchEvent(new Event('change',{bubbles:true}));
+                return s.value==='1' && !q('#diskNotice').hidden;","conflicting save refused");
+            if(File.ReadAllText(file)!=newer)throw new Exception("External changes lost");
+            await Until(core,"probes.disk==='"+Token(store.Read())+"'","conflict revision event");
+            await AssertScript(core,@"const q=s=>document.querySelector(s);
+                q('#reloadLibrary').click();q('article .art').click();
+                if(q('blockquote').textContent!=='Newer content 23')return false;
+                q('[data-leaf=favorite]').click();q('#close').click();return q('#diskNotice').hidden;","write against refreshed revision");
+            if(store.Snapshots()=="[]" || Directory.GetFileSystemEntries(folder).Length!=1)
+                throw new Exception("Backups should be local and scoped");
+            await ChooseTestLocation(core,null,"use");
+            if(File.Exists(pointer) || store.Read()!=original)throw new Exception("Default pointer restore");
+            var ticket=store.SelectLocation(folder);
+            store.InspectLocation(ticket);
+            File.WriteAllText(file,external,utf);
+            if(store.SwitchLocation(ticket,"replace",Token(original),Body(original)).StartsWith("ok:") ||
+                File.ReadAllText(file)!=external || File.Exists(pointer))throw new Exception("Preview race");
+            await ChooseTestLocation(core,folder,"replace");
+            if(store.Read()!=original || !Directory.EnumerateFiles(Path.Combine(Program.Data,"Backups"),"*-before-import.json",SearchOption.AllDirectories)
+                .Any(f=>File.ReadAllText(f)==external))throw new Exception("Missing pre-migration backup");
+            await ChooseTestLocation(core,null,"use");
+            if(File.Exists(pointer) || store.Read()!=original)throw new Exception("Pointer left active");
+            CheckUnavailableLocation(Body(original));
+            File.AppendAllText(Path.Combine(Program.Data,"location.txt"),
+                "OK: selection ticket, empty copy, pointer reopen, external and dirty reload, conflict refusal, refreshed revision, local backup, direct use, preview race, backup before overwrite, default restore, protected export path, unavailable location and explicit recovery."+Environment.NewLine);
+        }
         private async Task Exercise(CoreWebView2 core)
         {
             bool existed=File.Exists(Path.Combine(Program.Data,"library.json"));
@@ -537,7 +709,7 @@ namespace Yejian
             {
                 await CheckShelf(core);
                 await CheckSafety(core);
-                Close();
+                CloseInternal();
                 return;
             }
             await CheckWindow(existed);
@@ -569,6 +741,16 @@ namespace Yejian
                 await AssertScript(core,"document.querySelector('#toggleBanner').click();return true;","restore compact mode");
             }
             if (store.Read()!=originalLibrary) throw new Exception("Appearance modified the library");
+            if(existed)
+            {
+                await AssertScript(core,@"const q=s=>document.querySelector(s);
+                    if(!q('article .pauseChip') || q('.resume'))return false;
+                    const snapshot=window.yejianDesktop.Read();
+                    const b=JSON.parse(snapshot.slice(snapshot.indexOf('\n')+1)).books.find(b=>b.shelf);
+                    if(!b.paused || b.quotes[0].note!=='Annotation 23' || b.collections[0]!=='Desktop 23')return false;
+                    q('article .pauseChip').click();
+                    return !!q('.resume');","reopen annotation, collection and paused state");
+            }
             int originalWidth=Width;
             Width=MinimumSize.Width;
             await Task.Delay(250);
@@ -583,7 +765,7 @@ namespace Yejian
                   return q('dialog').innerText.includes('37%');","record progress");
                 await AssertScript(core,@"const q=s=>document.querySelector(s);
                   q('dialog [data-do=quote]').click();q('#entryText').value='Desktop quote test';
-                  q('#entryLocation').value='p.37';q('#journalEditor').requestSubmit();
+                  q('#entryLocation').value='p.37';q('#entryNote').value='Annotation 23';q('#journalEditor').requestSubmit();
                   return q('blockquote').textContent==='Desktop quote test';","quote");
             }
             else
@@ -600,8 +782,19 @@ namespace Yejian
                     return !!document.querySelector('.poster canvas');","open card");
                 var limit=DateTime.UtcNow.AddSeconds(10);
                 while(DateTime.UtcNow<limit && await core.ExecuteScriptAsync("document.getElementById('saveCard').disabled")=="true") await Task.Delay(80);
-                await AssertScript(core,@"document.getElementById('saveCard').click();return true;","save card");
+                await AssertScript(core,@"const q=s=>document.querySelector(s);
+                    q('[data-palette=season]').click();return true;","use active season on card");
+                await Until(core,"!document.querySelector('#copyCard').disabled","PNG encode");
+                await AssertScript(core,@"document.getElementById('copyCard').click();
+                    return document.querySelector('#toast').textContent.includes('已复制图片');","copy PNG protocol");
+                if(store.LastClipboardPng==null || store.CopyPng("eA=="))throw new Exception("Clipboard validation");
+                using(var stream=new MemoryStream(store.LastClipboardPng))
+                using(var img=Image.FromStream(stream))if(img.Width!=1080 || img.Height!=1440)throw new Exception("Clipboard size");
+                await AssertScript(core,@"const b=document.getElementById('saveCard');
+                    if(b.disabled)throw Error('PNG invalidated by clipboard receipt');b.click();return true;","save card");
+                limit=DateTime.UtcNow.AddSeconds(10);
                 while(DateTime.UtcNow<limit && Directory.GetFiles(Program.Data,"export-*.png").Length==pngCount) await Task.Delay(80);
+                if(Directory.GetFiles(Program.Data,"export-*.png").Length==pngCount)throw new Exception("Missing card export: "+lastReceipt);
                 using(var img=Image.FromFile(Directory.GetFiles(Program.Data,"export-*.png").Last()))
                     if(img.Width!=1080||img.Height!=1440) throw new Exception("Invalid card");
             }
@@ -640,6 +833,13 @@ namespace Yejian
             await CheckShortcuts(core);
             if(beforeUndo=="null" || await core.ExecuteScriptAsync(canonical)!=beforeUndo)
                 throw new Exception("Undo did not restore the original data");
+            await CheckEditProtection(core);
+            await CheckLocationFlow(core);
+            await AssertScript(core,@"const q=s=>document.querySelector(s);
+                q('[data-page=all]').click();q('article .art').click();
+                q('dialog [data-leaf=collectionEdit]').click();q('#newCollection').value='Desktop 23';
+                q('#tasteForm').requestSubmit();q('dialog [data-leaf=holdBook]').click();
+                q('#close').click();return !q('.resume') && !!q('.pauseChip');","collection and pause commit");
             var original=store.Read();
             if (store.Write("stale",Body(original),false).StartsWith("ok:"))throw new Exception("Stale write accepted");
             if (store.Write(Token(original),"{}",true).StartsWith("ok:") || store.Read()!=original)throw new Exception("Invalid write accepted");
@@ -649,8 +849,14 @@ namespace Yejian
             await CheckSafety(core);
             if(!existed) WindowState=FormWindowState.Maximized;
             File.AppendAllText(Path.Combine(Program.Data,"verified.txt"),(existed?"Reopen":"Initial save")+
-                " OK. v4, revision, shelf, records, backups, export receipts, window, wake, shortcuts, undo, theme, timer, "+images.Count+" images, zero external requests." + Environment.NewLine);
+                " OK. v4, revision, shelf, records, backups, export receipts, window, wake, shortcuts, undo, theme, timer, countdown, PNG, cover paste, pending export, dirty close, library switch, external reload, annotations, collections and pause, "+images.Count+" images, zero external requests." + Environment.NewLine);
+            // Exercise the actual affirmative path last. The message closes the test window.
+            await AssertScript(core,@"const q=s=>document.querySelector(s);
+                q('#add').click();return !!q('#title');","final exit guard");
+            await AssertScript(core,@"document.querySelector('#title').value='Discard this uncommitted book';return true;","unsaved exit edit");
             Close();
+            await Until(core,"document.querySelector('#questionTitle')?.textContent.includes('并退出')","exit modal");
+            await core.ExecuteScriptAsync("document.querySelector('#proceed').click()");
         }
 
         private static void CheckBackupRetention()

@@ -25,7 +25,7 @@ function createSessions(api) {
     go,
   } = api;
   const R = Reading;
-  const timerKey = 'yejian.timer.v1';
+  const timerKey = () => api.storage.key('yejian.timer.v1');
   let running = null;
   let pulse = 0;
   let timerBook = null;
@@ -33,12 +33,14 @@ function createSessions(api) {
     panel = $('#timerPanel'),
     toggle = $('#timerToggle');
   let previousTitle;
-  function syncTitle(text) {
+  function syncTitle(text, state) {
     if (!api.desktop || !window.chrome?.webview) return;
     const message = Interaction.timerMessage(
-      !!running?.start,
+      !!running?.start || !!state?.done,
       text,
-      running && find(running.book)?.title,
+      running &&
+        (state?.countdown ? (state.done ? '倒计时结束 · ' : '倒计时 · ') : '') +
+          (find(running.book)?.title || '阅读计时'),
     );
     if (message === previousTitle) return;
     try {
@@ -49,23 +51,51 @@ function createSessions(api) {
 
   function readTimer() {
     try {
-      const saved = JSON.parse(localStorage.getItem(timerKey));
+      const saved = JSON.parse(localStorage.getItem(timerKey()));
       if (
         saved &&
         R.validId(saved.book) &&
         R.validId(saved.id) &&
         R.validDate(saved.day) &&
-        [saved.ms, saved.start].every((n) => Number.isSafeInteger(n) && n >= 0)
+        [saved.ms, saved.start].every((n) => Number.isSafeInteger(n) && n >= 0) &&
+        (saved.target === undefined ||
+          (Number.isSafeInteger(saved.target) &&
+            saved.target > 0 &&
+            Number.isInteger(saved.minutes) &&
+            saved.minutes >= 1 &&
+            saved.minutes <= 1440))
       )
         return saved;
     } catch {}
     return null;
   }
-  const timerElapsed = (t) => R.elapsed(t);
+  const timerElapsed = (t) => R.timerView(t).duration;
+  function completed() {
+    if (!running || !R.timerView(running).done) return;
+    if (dialog.open) {
+      if ($('#liveClock') && !$('#question')) showClock();
+      else toast('倒计时结束，完成当前操作后可记录阅读。');
+      return;
+    }
+    const id = running.id;
+    const ifDone = (fn) => () => {
+      if (running?.id === id && R.timerView(running).done && !dialog.open) fn();
+    };
+    toast('这段阅读结束了', null, [
+      { label: '继续阅读', run: ifDone(() => changeMode(0, false)) },
+      { label: '结束并记录', run: ifDone(() => actions.stop()) },
+    ]);
+  }
   function tick() {
     if (!running) return;
-    const text = R.clock(timerElapsed(running));
-    syncTitle(text);
+    const state = R.timerView(running);
+    if (state.done && running.start) {
+      clearInterval(pulse);
+      if (storeTimer(paused(running))) queueMicrotask(completed);
+      return;
+    }
+    const text = state.display;
+    syncTitle(text, state);
     for (const target of all('[data-elapsed]'))
       if (target.textContent !== text) target.textContent = text;
   }
@@ -74,6 +104,7 @@ function createSessions(api) {
     clearInterval(pulse);
     pill.hidden = !running;
     const active = running?.book || null;
+    const state = running && R.timerView(running);
     if (timerBook !== active) {
       const previous = timerBook;
       timerBook = active;
@@ -82,15 +113,24 @@ function createSessions(api) {
     panel.innerHTML = running
       ? mark('watch') +
         '<span class="ellipsis">' +
+        (state.countdown ? (state.done ? '已到时间 · ' : '倒计时 · ') : '') +
         esc(b?.title || '阅读计时') +
         '</span><time data-elapsed></time>'
       : '';
-    toggle.textContent = running?.start ? '暂停' : '继续';
-    toggle.setAttribute('aria-label', toggle.textContent + '计时');
-    panel.title = running?.start ? '打开阅读计时' : '计时已暂停，打开面板';
+    toggle.textContent = state?.done ? '继续阅读' : running?.start ? '暂停' : '继续';
+    toggle.setAttribute(
+      'aria-label',
+      state?.done ? '继续阅读，转正计时' : toggle.textContent + '计时',
+    );
+    panel.title = state?.done
+      ? '倒计时结束，打开面板'
+      : running?.start
+        ? '打开阅读计时'
+        : '计时已暂停，打开面板';
+    $('#timerFinish').hidden = !state?.done;
     if (running) {
       tick();
-      if (running.start) pulse = setInterval(tick, 500);
+      if (running?.start) pulse = setInterval(tick, 500);
     } else syncTitle('');
   }
   function storeTimer(next) {
@@ -101,8 +141,8 @@ function createSessions(api) {
       return false;
     }
     try {
-      if (next) localStorage.setItem(timerKey, JSON.stringify(next));
-      else localStorage.removeItem(timerKey);
+      if (next) localStorage.setItem(timerKey(), JSON.stringify(next));
+      else localStorage.removeItem(timerKey());
     } catch {
       toast('浏览器无法保存计时，请使用手动记录。');
       return false;
@@ -112,14 +152,21 @@ function createSessions(api) {
     return true;
   }
   function paused(t) {
-    return { ...t, ms: t.ms + (t.start ? Math.max(0, Date.now() - t.start) : 0), start: 0 };
+    const ms = t.ms + (t.start ? Math.max(0, Date.now() - t.start) : 0);
+    return { ...t, ms: t.target ? Math.min(t.target * 1000, ms) : ms, start: 0 };
   }
-  running = readTimer();
-  // If the browser closed between committing a session and clearing the timer, do not log it twice.
-  if (running && find(running.book)?.sessions?.some((s) => s.id === running.id)) storeTimer(null);
-  refreshTimer();
+  function pauseForSwitch() {
+    if (running?.start) storeTimer(paused(running));
+  }
+  function reloadTimer() {
+    running = readTimer();
+    // If the browser closed between committing a session and clearing the timer, do not log it twice.
+    if (running && find(running.book)?.sessions?.some((s) => s.id === running.id)) storeTimer(null);
+    refreshTimer();
+  }
+  reloadTimer();
   window.addEventListener('storage', (e) => {
-    if (e.key !== timerKey && e.key !== null) return;
+    if (e.key !== timerKey() && e.key !== null) return;
     running = readTimer();
     refreshTimer();
     if (dialog.open && $('#liveClock')) {
@@ -130,10 +177,44 @@ function createSessions(api) {
   document.addEventListener('visibilitychange', tick);
   panel.onclick = () => showClock();
   toggle.onclick = () => togglePause();
+  $('#timerFinish').onclick = () => actions.stop();
+
+  function changeMode(minutes, open = true) {
+    if (!running) return;
+    try {
+      if (storeTimer(R.timerMode(running, minutes))) {
+        if (open) showClock();
+        else toast('已继续正计时，保留刚才的阅读时长');
+      }
+    } catch (error) {
+      toast(error.message);
+    }
+  }
+  actions.timerMode = (_, value) => changeMode(Number(value));
+  actions.timerSetup = (_, value) => {
+    const n = $('#customMinutes');
+    if (n.reportValidity()) changeMode(n.valueAsNumber);
+  };
 
   function showClock(other = false) {
     if (!running) return;
     const book = find(running.book);
+    const state = R.timerView(running);
+    const option = (n, text, selected) =>
+      button('timerMode', null, text, '', n, ' aria-pressed="' + selected + '"');
+    const modes =
+      '<div class="seg clockModes" role="group" aria-label="计时模式">' +
+      option(0, '正计时', !state.countdown) +
+      option(running.minutes || 25, '倒计时', state.countdown) +
+      '</div>';
+    const presets =
+      '<div class="clockPresets">' +
+      [25, 45].map((n) => option(n, n + ' 分钟', running.minutes === n)).join('') +
+      '<label><input class="field" type="number" id="customMinutes" min="1" max="1440" step="1" required placeholder="自定" aria-label="自定义分钟数" value="' +
+      (running.minutes && ![25, 45].includes(running.minutes) ? running.minutes : '') +
+      '">分钟</label>' +
+      button('timerSetup', null, '设定', 'textBtn') +
+      '</div>';
     modal(
       '阅读计时',
       '<section id="liveClock">' +
@@ -143,21 +224,39 @@ function createSessions(api) {
         (book
           ? bookLine(book)
           : '<p class="softNote">这本书已移除，结束时可把时长记到其他书上。</p>') +
+        (!state.done ? modes + (state.countdown ? presets : '') : '') +
         '<div class="watchFace">' +
         mark('watch', 35) +
         '<time data-elapsed></time><span>' +
-        (running.start ? '正在阅读' : '已暂停') +
+        (state.done
+          ? '倒计时结束 · 已读 ' + R.minutesText(state.duration)
+          : (running.start ? '正在阅读' : '已暂停') + (state.countdown ? ' · 倒计时' : '')) +
         '</span></div>' +
         '<div class="row clockBtns">' +
-        button('pause', null, running.start ? '暂停' : '继续', 'plain') +
+        (state.done
+          ? button('timerMode', null, '继续阅读', 'plain', 0)
+          : button('pause', null, running.start ? '暂停' : '继续', 'plain')) +
         button('stop', null, '结束并记录', 'primary') +
         '</div>' +
-        '<p class="smallHint">关闭面板后仍会计时。暂停后可随时继续，保存时可以调整时长。</p>' +
+        '<p class="smallHint">' +
+        (state.done
+          ? '计时已自动暂停。继续阅读会转为正计时，保留本次时长。'
+          : state.countdown
+            ? '从设定时刻开始倒计时，到时自动暂停。切换模式会保留已读时长。'
+            : '收起面板后仍会计时。暂停后可随时继续，保存时可以调整时长。') +
+        '</p>' +
         '<div class="row space">' +
         button('discardTimer', null, '放弃本次', 'textBtn red') +
         button('minimize', null, '收起计时', 'textBtn') +
         '</div></section>',
     );
+    if ($('#customMinutes'))
+      $('#customMinutes').onkeydown = (e) => {
+        if (e.key === 'Enter' && !e.isComposing) {
+          e.preventDefault();
+          actions.timerSetup();
+        }
+      };
     tick();
   }
   actions.minimize = () => dialog.close();
@@ -167,6 +266,7 @@ function createSessions(api) {
     showClock();
   };
   function togglePause() {
+    if (running && R.timerView(running).done) return changeMode(0, false);
     return (
       running && storeTimer(running.start ? paused(running) : { ...running, start: Date.now() })
     );
@@ -521,5 +621,5 @@ function createSessions(api) {
       save(b, { priorReads: next }, '已保存往次时间', 'history');
     };
   };
-  return { choose, log, refreshTimer, getTimer: () => running };
+  return { choose, log, refreshTimer, pauseForSwitch, reloadTimer, getTimer: () => running };
 }

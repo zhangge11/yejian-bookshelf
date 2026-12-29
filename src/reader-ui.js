@@ -163,10 +163,10 @@ function createReadingUI(api) {
     schedule: (b) => api.schedule(b),
   });
   // Keep at most one unfinished entry per book and field, outside exported records.
-  const draftKey = 'yejian.drafts.v1';
+  const draftKey = () => api.storage.key('yejian.drafts.v1');
   function getDrafts() {
     try {
-      const saved = JSON.parse(localStorage.getItem(draftKey));
+      const saved = JSON.parse(localStorage.getItem(draftKey()));
       if (Array.isArray(saved))
         return saved
           .filter(
@@ -183,8 +183,8 @@ function createReadingUI(api) {
   }
   function setDrafts(list) {
     try {
-      if (list.length) localStorage.setItem(draftKey, JSON.stringify(list.slice(-24)));
-      else localStorage.removeItem(draftKey);
+      if (list.length) localStorage.setItem(draftKey(), JSON.stringify(list.slice(-24)));
+      else localStorage.removeItem(draftKey());
       return true;
     } catch {
       return false;
@@ -204,11 +204,17 @@ function createReadingUI(api) {
     const field = $('#entryText');
     if (!field || kind === 'finished') return;
     const location = $('#entryLocation');
+    const annotation = $('#entryNote');
+    const initialNote = annotation?.value || '';
     const id = draftId(b, kind, index);
     const before = field.value,
       originalPlace = location?.value || '';
     const prior = getDrafts().find(
-      (d) => d.id === id && d.base === before && d.origin === originalPlace,
+      (d) =>
+        d.id === id &&
+        d.base === before &&
+        d.origin === originalPlace &&
+        (d.initialNote || '') === initialNote,
     );
     const bar = document.createElement('div');
     bar.className = 'draftBar';
@@ -221,6 +227,7 @@ function createReadingUI(api) {
       $('#useDraft').onclick = () => {
         field.value = prior.text;
         if (location) location.value = prior.where;
+        if (annotation) annotation.value = prior.note || '';
         field.dispatchEvent(new Event('input', { bubbles: true }));
         field.focus();
       };
@@ -233,17 +240,31 @@ function createReadingUI(api) {
     draw();
     function save() {
       const text = field.value,
+        note = annotation?.value || '',
         where = location?.value || '';
       bar.hidden = false;
       const list = getDrafts().filter((d) => d.id !== id);
-      if ((text === before && where === originalPlace) || (!text && !where)) {
+      if (
+        (text === before && where === originalPlace && note === initialNote) ||
+        (!text && !where && !note)
+      ) {
         setDrafts(list);
         bar.hidden = true;
         return;
       }
       const saved = setDrafts([
         ...list,
-        { id, book: b.id, text, where, base: before, origin: originalPlace, time: Date.now() },
+        {
+          id,
+          book: b.id,
+          text,
+          where,
+          note,
+          initialNote,
+          base: before,
+          origin: originalPlace,
+          time: Date.now(),
+        },
       ]);
       bar.textContent = saved
         ? '草稿已暂存本机，点保存后加入书单。'
@@ -320,6 +341,7 @@ function createReadingUI(api) {
   const logger = createSessions(shared);
   const trail = createTrail({ ...shared, logBook: logger.choose });
   const organizer = createOrganizer(shared);
+  const arrangement = createArrangement(shared);
   const shelfUI = Bookshelf.mount({ ...shared, logger });
   function active(b) {
     return b.favorite ? mark('heart', 16) : '';
@@ -379,6 +401,7 @@ function createReadingUI(api) {
   }
   function detailSection(b) {
     const p = R.progress(b);
+    const speed = R.speedText(b);
     const pace = R.planPace(b, localDay());
     const dateText = [
       p.round > 1 ? '第 ' + p.round + ' 轮' : '',
@@ -388,7 +411,11 @@ function createReadingUI(api) {
     ]
       .filter(Boolean)
       .join(' · ');
-    const tags = (b.tags || []).map((t) => '<span>#' + esc(t) + '</span>').join('');
+    const tags =
+      (b.tags || []).map((t) => '<span>#' + esc(t) + '</span>').join('') +
+      (b.collections || [])
+        .map((t) => '<span class="listName">' + mark('folder', 14) + esc(t) + '</span>')
+        .join('');
     return (
       '<section class="readingBlock"><div class="row tastes">' +
       button(
@@ -400,6 +427,10 @@ function createReadingUI(api) {
         ' aria-pressed="' + Boolean(b.favorite) + '"',
       ) +
       button('taste', b, mark('star', 17) + ratingCaption(b), 'textBtn') +
+      button('collectionEdit', b, mark('folder', 17) + '书单', 'textBtn') +
+      (b.status === 1 && b.shelf
+        ? button('holdBook', b, b.paused ? '暂缓中 · 恢复在读' : '暂缓读', 'textBtn')
+        : '') +
       (b.status === 2 || b.finishedAt ? button('readAgain', b, '开始重读', 'textBtn') : '') +
       '</div>' +
       (tags ? '<div class="tagCloud">' + tags + '</div>' : '') +
@@ -415,6 +446,7 @@ function createReadingUI(api) {
       '</div>' +
       (b.status === 2 ? '' : meter(p)) +
       (dateText ? '<p class="smallHint">' + dateText + '</p>' : '') +
+      (speed ? '<p class="smallHint speedHint">' + esc(speed) + '</p>' : '') +
       '<div class="readingActions">' +
       button('log', b, mark('edit', 16) + '记进度', 'lineBtn') +
       button(
@@ -437,6 +469,22 @@ function createReadingUI(api) {
     } else toast(patch.favorite ? '已收藏' : '已取消收藏');
   }
   actions.favorite = (b) => saveTaste(b, { favorite: !b.favorite });
+  actions.holdBook = (b) => {
+    if (b.status !== 1) return;
+    const next = { ...b, paused: !b.paused, updated: Date.now() };
+    const rows = books().map((x) => (x.id === b.id ? next : x));
+    const msg = next.paused ? '已暂缓，阅读进度会保留' : '已恢复在读';
+    if (!dialog.open) return saveSet(rows, msg, true);
+    if (commit(rows)) {
+      render();
+      detail(next);
+      notify(msg);
+    }
+  };
+  actions.collectionEdit = (b) => {
+    actions.taste(b);
+    $('#newCollection').focus();
+  };
   actions.taste = (b) => {
     const tags = [...new Set(books().flatMap((item) => item.tags || []))].sort((a, b) =>
       a.localeCompare(b, 'zh-CN'),
@@ -468,11 +516,12 @@ function createReadingUI(api) {
         esc((b.tags || []).join('、')) +
         '" placeholder="例如 科普、想重读、朋友推荐"></label>' +
         '<p class="smallHint">用空格或逗号分隔，也可以直接点下方已有的标签。</p>' +
-        '<div class="tagCloud">' +
+        '<div class="tagCloud tasteTags">' +
         tags
           .map((t, i) => '<button type="button" data-tag-index="' + i + '">' + esc(t) + '</button>')
           .join('') +
         '</div>' +
+        arrangement.collectionsInput(b.collections) +
         '<p class="formError" hidden role="alert"></p><div class="foot">' +
         button('detail', b, '取消', 'plain') +
         '<button class="primary">保存偏好</button></div></form>',
@@ -518,6 +567,7 @@ function createReadingUI(api) {
           rating,
           favorite: $('#markFavorite').checked,
           tags: R.tagsFrom(field.value),
+          collections: arrangement.checked(),
         });
         saveTaste(b, patch);
       } catch (err) {
@@ -534,6 +584,7 @@ function createReadingUI(api) {
       ['favorite', '只看收藏'],
       ['review', '写过书评'],
       ['quotes', '摘过金句'],
+      ['paused', '暂缓读'],
     ]
       .map(
         ([id, name]) =>
@@ -551,6 +602,20 @@ function createReadingUI(api) {
       '<form id="extraFilters"><div class="tagCloud extras">' +
         toggles +
         '</div>' +
+        '<label class="group">我的书单' +
+        selectBox(
+          'filterCollection',
+          '按书单筛选',
+          [
+            ['', '全部书单'],
+            ...Arrange.labels(books(), 'collections').map(([name, n]) => [
+              name,
+              name + ' · ' + n + ' 本',
+            ]),
+          ],
+          filters.collection || '',
+        ) +
+        '</label>' +
         '<label class="group">自定义标签' +
         selectBox(
           'filterTag',
@@ -581,8 +646,13 @@ function createReadingUI(api) {
     );
     $('#extraFilters').onsubmit = (e) => {
       e.preventDefault();
-      filters = { tag: $('#filterTag').value, rating: Number($('#filterRating').value) };
-      for (const k of ['favorite', 'review', 'quotes']) filters[k] = $('#only-' + k).checked;
+      filters = {
+        tag: $('#filterTag').value,
+        rating: Number($('#filterRating').value),
+        collection: $('#filterCollection').value,
+      };
+      for (const k of ['favorite', 'review', 'quotes', 'paused'])
+        filters[k] = $('#only-' + k).checked;
       dialog.close();
       render();
     };
@@ -656,6 +726,8 @@ function createReadingUI(api) {
     const activeNames = [
       filters.favorite ? '收藏' : '',
       filters.tag ? '#' + filters.tag : '',
+      filters.collection || '',
+      filters.paused ? '暂缓读' : '',
       filters.rating ? filters.rating + ' 星起' : '',
       filters.review ? '有书评' : '',
       filters.quotes ? '有金句' : '',
@@ -687,6 +759,19 @@ function createReadingUI(api) {
             ' aria-label="清除更多筛选" title="清除更多筛选"',
           )
         : '') +
+      (shelf
+        ? button(
+            'arrange',
+            null,
+            mark('checked', 17) +
+              '<span>' +
+              (arrangement.enabled() ? '退出整理' : '批量整理') +
+              '</span>',
+            'toolBtn',
+            '',
+            ' title="批量整理" aria-label="批量整理" aria-pressed="' + arrangement.enabled() + '"',
+          )
+        : '') +
       (calendar ? tool('calendar', 'export', '导出日历') : tool('draw', 'dice', '抽本书'));
     logger.refreshTimer();
   }
@@ -708,6 +793,9 @@ function createReadingUI(api) {
     return true;
   }
   function select(set) {
+    if (filters.collection && !books().some((b) => b.collections?.includes(filters.collection)))
+      delete filters.collection;
+    if (filters.tag && !books().some((b) => b.tags?.includes(filters.tag))) delete filters.tag;
     return set.filter((b) => R.matches(b, filters));
   }
   function reset(to) {
@@ -729,14 +817,19 @@ function createReadingUI(api) {
     openTrail,
     decorate,
     archive,
+    arrangement,
     card,
     detailSection,
     button,
     mark,
     choose: logger.choose,
+    pauseForSwitch: logger.pauseForSwitch,
+    reloadTimer: logger.reloadTimer,
     controls: shelfUI.controls,
     jacket: shelfUI.jacket,
+    syncWatch: shelfUI.syncWatch,
     manage: organizer.enhance,
+    clippings: organizer.clippings,
     attachDraft,
     completedDraft,
     forgetDrafts,

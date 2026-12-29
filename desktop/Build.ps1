@@ -35,6 +35,9 @@ $files=@((Join-Path $PSScriptRoot 'Yejian.cs'),
          (Join-Path $PSScriptRoot 'WindowTheme.cs'),
          (Join-Path $PSScriptRoot 'WindowState.cs'),
          (Join-Path $PSScriptRoot 'LibraryStore.cs'),
+         (Join-Path $PSScriptRoot 'CardClipboard.cs'),
+         (Join-Path $PSScriptRoot 'LibraryLocation.cs'),
+         (Join-Path $PSScriptRoot 'LocationWindow.cs'),
          (Join-Path $PSScriptRoot 'StorageSupport.cs'),
          (Join-Path $PSScriptRoot 'EmbeddedPage.cs'))
 if ($Page) {

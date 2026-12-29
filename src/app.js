@@ -84,7 +84,12 @@
     legacyKey = 'yejian.books.v1';
   const collectionName = edition.collection;
   const desktop = window.yejianDesktop || null;
-  const { modal, ask, dirty, notify } = createDialogs({ dialog, icon, esc, notice: $('#toast') });
+  const { modal, ask, dirty, notify, hideNotice } = createDialogs({
+    dialog,
+    icon,
+    esc,
+    notice: $('#toast'),
+  });
   const ordering = Interaction.sortPreference(Array.from(sort.options, (option) => option.value));
   let saved,
     extras = { goals: {}, bin: [] };
@@ -120,6 +125,8 @@
   }
   function commit(next, settings = extras, replacing = false) {
     try {
+      if (next.some((b) => b.paused && b.status !== 1))
+        next = next.map((b) => (b.paused && b.status !== 1 ? { ...b, paused: false } : b));
       if (
         (locked && !(desktop && replacing && typeof saved === 'string')) ||
         (!desktop && localStorage.getItem(key) !== saved)
@@ -130,6 +137,11 @@
       const json = JSON.stringify(packData(next, settings));
       if (desktop) {
         const result = desktop.Write(saved ?? 'missing', json, replacing);
+        if (result === 'RevisionConflict') {
+          storage.conflict();
+          toast('外部书库已有新内容，本次未覆盖文件。');
+          return false;
+        }
         const revision = Interaction.savedRevision(result);
         if (!revision) {
           toast(result || '未能确认保存，请重新打开页间。');
@@ -325,7 +337,7 @@
         },
       });
     }
-    if (action) buttons.push(action);
+    if (action) buttons.push(...(Array.isArray(action) ? action : [action]));
     notify(msg, buttons);
   }
   function cover(b) {
@@ -377,7 +389,7 @@
             '" ' +
             (b.status === i ? 'selected' : '') +
             '>' +
-            s +
+            (b.paused && b.status === 1 && i === 1 ? '暂缓' : s) +
             '</option>',
         )
         .join('') +
@@ -474,7 +486,9 @@
     const art =
       '<button class="art"' + open + ' aria-label="查看《' + t + '》">' + cover(b) + '</button>';
     return (
-      '<article class="book">' +
+      '<article class="book" data-book-id="' +
+      b.id +
+      '">' +
       (rec || plan ? art : reader.jacket(b, art, view === 'grid')) +
       '<div class="meta"><div class="booktop"><button class="name ellipsis" title="' +
       t +
@@ -508,9 +522,6 @@
   // immutable record identity, keeping only actual results in the live grid.
   // A timer transition changes quick-action labels even on unmodified books.
   let tiles = new WeakMap();
-  $('#timerPill').addEventListener('timerchange', () => {
-    tiles = new WeakMap();
-  });
   function displayGrid(grid, list) {
     const missing = list.filter((book) => !tiles.has(book));
     if (missing.length) {
@@ -518,7 +529,12 @@
       fragment.innerHTML = missing.map(card).join('');
       Array.from(fragment.content.children).forEach((node, i) => tiles.set(missing[i], node));
     }
-    const nodes = list.map((book) => tiles.get(book));
+    const nodes = list.map((book) => {
+      const node = tiles.get(book);
+      // A detached card missed any timerchange events during the search.
+      if (node.parentNode !== grid) reader.syncWatch(node, book);
+      return node;
+    });
     const active = new Set(nodes);
     for (const child of Array.from(grid.children)) if (!active.has(child)) child.remove();
     let cursor = grid.firstElementChild;
@@ -603,11 +619,16 @@
           ) +
           '</div>';
     }
+    reader.arrangement.sync(list);
     $('footer').textContent = locked
-      ? '读取书单失败，请检查浏览器存储权限。'
+      ? desktop
+        ? '未读入书库，已暂停写入。请在设置中检查书库位置。'
+        : '读取书单失败，请检查浏览器存储权限。'
       : '显示 ' + list.length + (desktop ? ' 本 · 数据保存在本机' : ' 本 · 数据保存在当前浏览器');
   }
   function go(p) {
+    if (!$('#toast button')) hideNotice();
+    reader.arrangement.stop();
     page = p;
     window.scrollTo(0, 0);
     reader.reset(p);
@@ -714,7 +735,9 @@
         (q, i) =>
           '<figure class="excerpt"><blockquote>' +
           esc(q.text) +
-          '</blockquote><figcaption><span>' +
+          '</blockquote>' +
+          (q.note ? '<div class="quoteNote"><b>我的批注</b>' + esc(q.note) + '</div>' : '') +
+          '<figcaption><span>' +
           esc(q.location) +
           '</span>' +
           reader.button(
@@ -756,6 +779,7 @@
       '金句摘录' +
       (list.length ? '<small>' + list.length + ' 条</small>' : '') +
       '</h3>' +
+      reader.button('clippings', b, '导入划线笔记', 'journalLink') +
       btn('quote', b.id, icon('plus', 15) + '摘录金句', 'journalLink') +
       '</div>' +
       quotes +
@@ -857,7 +881,9 @@
         '</textarea></label>' +
         '<label class="group">页码或章节 <span class="optional">选填</span><input class="field" id="entryLocation" placeholder="如 第 37 页 · 第二章" value="' +
         esc(quote?.location) +
-        '"></label>';
+        '"></label><label class="group">想法或批注 <span class="optional">选填</span><textarea class="field" rows="3" id="entryNote" placeholder="读到这里，你想到了什么？">' +
+        esc(quote?.note) +
+        '</textarea></label>';
       if (quote) remove = '删除金句';
     }
     const saveLabel = date ? '保存时间' : review ? '保存书评' : '保存金句';
@@ -940,6 +966,8 @@
         return;
       }
       const item = { text, location: $('#entryLocation').value.trim() };
+      const note = $('#entryNote').value.trim();
+      if (note) item.note = note;
       const next = quote ? quotes.map((q, i) => (i === index ? item : q)) : [item, ...quotes];
       saveJournal(b, { quotes: next }, kind, '金句已保存', index ?? 0, index);
     };
@@ -968,6 +996,12 @@
         block('推荐理由' + (b.source ? ' · ' + b.source : ''), b.reason) +
         block('阅读笔记', b.notes) +
         (b.plan ? block('阅读计划', b.plan.start + ' 至 ' + b.plan.end + '\n' + b.plan.goal) : '') +
+        reader.button(
+          'bookNote',
+          b,
+          icon('export', 16) + '导出本书手记（.md）',
+          'textBtn exportNote',
+        ) +
         '<div class="foot wraprow">' +
         btn('edit', b.id, '编辑') +
         btn(
@@ -986,6 +1020,11 @@
           ? btn('schedule', b.id, b.plan ? '编辑计划' : '加入计划', 'primary')
           : btn('join', b.id, '加入书架', 'primary')) +
         '</div>',
+    );
+    Interaction.highlight(
+      dialog,
+      '.reviewCopy, .excerpt blockquote, .excerpt figcaption > span, .quoteNote',
+      page === 'trail' ? $('#entrySearch')?.value || '' : query.value,
     );
   }
   document.addEventListener('click', (e) => {
@@ -1107,7 +1146,7 @@
     ];
     modal(
       book ? '编辑书籍' : b.rec ? '添加推荐' : '添加书籍',
-      '<form id="editor"><div class="formtop"><button type="button" id="upload" aria-label="上传封面，支持拖入图片"></button><input hidden id="image" type="file" accept="image/png,image/jpeg,image/webp"><div>' +
+      '<form id="editor"><div class="formtop"><button type="button" id="upload" aria-label="上传封面，支持拖入或按 Ctrl+V 粘贴图片"></button><input hidden id="image" type="file" accept="image/png,image/jpeg,image/webp"><div>' +
         '<label class="group">书名 *<input class="field" id="title" required maxlength="180" placeholder="输入书名" value="' +
         esc(b.title) +
         '"></label>' +
@@ -1115,7 +1154,7 @@
         esc(b.author) +
         '"></label></div></div>' +
         '<button type="button" class="link muted" id="resetCover">移除封面</button>' +
-        '<label class="group">分类<input id="category" class="field" list="categories" maxlength="30" placeholder="选择分类或输入新分类" value="' +
+        '<label class="group">分类<input id="category" class="field" list="categories" maxlength="40" placeholder="选择分类或输入新分类" value="' +
         esc(b.category || '') +
         '"><datalist id="categories">' +
         opts.map((c) => '<option value="' + esc(c) + '"></option>').join('') +
@@ -1191,7 +1230,7 @@
     refreshCover();
     let request = 0;
     const upload = $('#upload');
-    upload.title = '选择或拖入 JPG、PNG、WebP 图片（最多 32 MB）';
+    upload.title = '选择、拖入或按 Ctrl+V 粘贴 JPG、PNG、WebP 图片（最多 32 MB）';
     $('#resetCover').onclick = () => {
       request++;
       image = null;
@@ -1201,7 +1240,7 @@
       ok.disabled = false;
       refreshCover();
     };
-    async function setCover(source) {
+    async function setCover(source, pasted = false) {
       if (!source) return;
       const current = ++request;
       ok.disabled = true;
@@ -1212,6 +1251,7 @@
         image = result;
         form.dataset.coverChanged = String(image !== b.cover);
         refreshCover();
+        if (pasted) toast('已粘贴封面');
       } catch {
         if (current === request && form.isConnected && dialog.open)
           toast('图片读取失败，请选择不超过 32 MB 的 JPG、PNG 或 WebP 图片。');
@@ -1228,6 +1268,7 @@
       file.value = '';
     };
     upload.addEventListener('coverfile', (e) => setCover(e.detail));
+    upload.addEventListener('coverpaste', (e) => setCover(e.detail, true));
     rec.onchange = () => ($('#fields').hidden = !rec.checked);
     rec.onchange();
     $('#cancel').onclick = () => dialog.close();
@@ -1256,6 +1297,7 @@
           updated: now,
         };
       Object.assign(o, readRecords(b));
+      if (o.status !== 1 && o.paused) o.paused = false;
       if (!checkPages(b)) return;
       if (volume.value || b.totalPages !== undefined) o.totalPages = Number(volume.value);
       if (shelf && o.status === 2) {
@@ -1532,6 +1574,17 @@
     e.target.value = '';
     previewFile(file);
   };
+  document.addEventListener('paste', (e) => {
+    if (!dialog.open || $('#question') || e.defaultPrevented) return;
+    const upload = dialog.querySelector('#editor #upload');
+    if (!upload || !e.clipboardData) return;
+    const file = Array.from(e.clipboardData.files).find(
+      (f) => /^image\/(?:png|jpe?g|webp)$/i.test(f.type) || /\.(png|jpe?g|webp)$/i.test(f.name),
+    );
+    if (!file) return; // Normal text and HTML paste are left to the active field.
+    e.preventDefault();
+    upload.dispatchEvent(new CustomEvent('coverpaste', { detail: file }));
+  });
 
   // Never let the browser handle a dropped URL, text, directory or file. A backup
   // goes through the same validation and explicit preview as the file picker.
@@ -1543,17 +1596,26 @@
         const transfer = e.dataTransfer;
         if (!transfer) return;
         const zone = dialog.open && e.target.closest?.('#upload');
+        const clip = dialog.open && dialog.querySelector('#clippingForm');
         const files = transfer.types.includes('Files');
         if (type !== 'drop') {
           transfer.dropEffect = files ? 'copy' : 'none';
           $('#upload')?.classList.toggle('over', !!zone && files);
+          if (clip) clip.classList.toggle('over', files);
           return;
         }
         $('#upload')?.classList.remove('over');
+        if (clip) clip.classList.remove('over');
         if ($('#question')) return;
         if (!files || transfer.files.length !== 1)
           return toast('请一次拖入一个本地图片或 JSON 备份文件。');
         const file = transfer.files[0];
+        if (clip) return clip.dispatchEvent(new CustomEvent('clipfile', { detail: file }));
+        if (/\.(txt|md)$/i.test(file.name)) {
+          if (dirty()) return toast('请先保存或关闭当前编辑内容，再导入划线。');
+          reader.clippings(null, file);
+          return;
+        }
         if (/\.json$/i.test(file.name)) {
           if (dirty()) return toast('请先保存或关闭当前编辑内容，再导入备份。');
           return previewFile(file);
@@ -1567,11 +1629,42 @@
   window.addEventListener(
     'dragleave',
     (e) => {
+      if (!e.relatedTarget || !e.relatedTarget.closest?.('#clippingForm'))
+        $('#clippingForm')?.classList.remove('over');
       if (!e.relatedTarget || !e.relatedTarget.closest?.('#upload'))
         $('#upload')?.classList.remove('over');
     },
     true,
   );
+  const storage = createStorage({
+    $,
+    dialog,
+    desktop,
+    dirty,
+    ask,
+    modal,
+    toast,
+    esc,
+    saved: () => saved,
+    locked: () => locked,
+    decode: decodeLibrary,
+    pack: packData,
+    initial: () => packData(migrate([]), { goals: {}, bin: [] }),
+    pause: () => reader.pauseForSwitch(),
+    adopt(data, revision, switched) {
+      books = data.books;
+      extras = { goals: data.goals, bin: data.bin };
+      saved = revision;
+      locked = false;
+      dialog.close();
+      $('#welcome').hidden = true;
+      tiles = new WeakMap();
+      reader.arrangement.stop();
+      reader.reloadTimer();
+      if (switched) go(books.some((b) => b.shelf) ? 'all' : 'rec');
+      else render();
+    },
+  });
   const reader = createReadingUI({
     selectState(value) {
       if (filter === value) return;
@@ -1594,6 +1687,7 @@
     commit,
     saveSet,
     desktop,
+    storage,
     find,
     render,
     toast,
@@ -1618,7 +1712,7 @@
   if (locked) {
     $('#welcome').hidden = false;
     $('#welcome').textContent = desktop
-      ? '无法读取当前书单。请到「书单管理」查看自动备份，或选择完整备份恢复。'
+      ? '无法读取当前书单。请到「设置」检查书库位置，或到「书单管理」查看自动备份。'
       : '无法读取当前书单。为保护数据，已暂停写入，请检查浏览器权限。';
   }
   createLandscape().mount({ $, $$, dialog, modal, toast });

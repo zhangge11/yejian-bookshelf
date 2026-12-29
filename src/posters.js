@@ -1,5 +1,87 @@
 'use strict';
 
+// Reuse the scene's sRGB tokens. Canvas alpha suffixes require six-digit hex values.
+function seasonPalette() {
+  const root = document.documentElement;
+  const styles = getComputedStyle(root);
+  const token = (name) => styles.getPropertyValue('--' + name).trim();
+  const mix = (a, b, ratio) =>
+    '#' +
+    [1, 3, 5]
+      .map((i) =>
+        Math.round(
+          parseInt(a.slice(i, i + 2), 16) * (1 - ratio) + parseInt(b.slice(i, i + 2), 16) * ratio,
+        )
+          .toString(16)
+          .padStart(2, '0'),
+      )
+      .join('');
+  const night = root.dataset.period === 'night';
+  const mist = token('mist'),
+    ink = token('ink'),
+    green = token('green'),
+    paper = token('paper');
+  const sky = mix(token('hero-paper'), token('surface'), 0.36);
+  const dusk = mix(paper, mist, night ? 0.72 : 0.65);
+  const sun = night ? token('emblem') : mix(token('sun'), token('emblem'), 0.3);
+  const dark = night ? token('on-green') : ink;
+  return [
+    sky,
+    dusk,
+    ink,
+    mix(green, ink, 0.22),
+    sun,
+    mix(mist, dark, 0.24),
+    mix(mist, dark, 0.49),
+    mix(mist, dark, 0.86),
+  ];
+}
+// Read the atlas crop exactly as it appears on this edition's shelf, including
+// the personal winter tiles. Only local resources and validated covers qualify.
+async function cardCover(markup) {
+  const probe = document.createElement('div');
+  probe.hidden = true;
+  probe.innerHTML = markup;
+  document.body.append(probe);
+  let src, size, pos;
+  try {
+    const art = probe.querySelector('.cover:not(.typographic)');
+    if (!art) return null;
+    const style = getComputedStyle(art);
+    src = style.backgroundImage.match(/^url\("(.+)"\)$/)?.[1];
+    size = style.backgroundSize;
+    pos = style.backgroundPosition;
+  } finally {
+    probe.remove();
+  }
+  if (!src) return null;
+  if (!/^data:image\/(?:jpeg|png|webp);base64,/i.test(src)) {
+    const u = new URL(src, location.href);
+    if (
+      u.origin !== location.origin ||
+      u.protocol !== location.protocol ||
+      !/\/assets\/[\w-]+\.webp$/.test(u.pathname)
+    )
+      return null;
+  }
+  const img = new Image();
+  img.src = src;
+  await img.decode();
+  const percent = (s) => s.split(' ').map((n) => parseFloat(n) / 100);
+  const [x, y] = percent(pos);
+  const [sx, sy] = percent(size);
+  const sheet = sx > 1 && sy > 1;
+  const w = img.naturalWidth / (sheet ? sx : 1),
+    h = img.naturalHeight / (sheet ? sy : 1);
+  return {
+    img,
+    w,
+    h,
+    x: sheet ? (img.naturalWidth - w) * x : 0,
+    y: sheet ? (img.naturalHeight - h) * y : 0,
+  };
+}
+
 // The landscape is drawn locally so downloaded cards also work in file:// mode.
 function paintReadingCard(canvas, model, theme = 'pine', number = 0) {
   const palettes = {
@@ -7,7 +89,8 @@ function paintReadingCard(canvas, model, theme = 'pine', number = 0) {
     moon: ['#152238', '#43617d', '#fff5d9', '#faD38f', '#ffdeb0', '#34556b', '#1d394c', '#102639'],
     rose: ['#fff3dd', '#f2c5ad', '#522f36', '#944c3c', '#e88652', '#d99484', '#a7605a', '#633f4a'],
   };
-  const [top, bottom, ink, accent, sun, far, mid, near] = palettes[theme] || palettes.pine;
+  const [top, bottom, ink, accent, sun, far, mid, near] =
+    theme === 'season' ? seasonPalette() : palettes[theme] || palettes.pine;
   const w = (canvas.width = 1080),
     h = (canvas.height = 1440);
   const ctx = canvas.getContext('2d');
@@ -48,7 +131,10 @@ function paintReadingCard(canvas, model, theme = 'pine', number = 0) {
   glow.addColorStop(1, sun + '00');
   circle(794, 1130, 300, glow);
   circle(794, 1130, 68, sun);
-  if (theme === 'moon') {
+  if (
+    theme === 'moon' ||
+    (theme === 'season' && document.documentElement.dataset.period === 'night')
+  ) {
     for (let n = 0; n < 110; n++) circle(rng() * 1080, rng() * 1120, 1 + rng() * 1.6, '#fff3d869');
     for (const [x, y] of [
       [933, 896],
@@ -215,12 +301,30 @@ function paintReadingCard(canvas, model, theme = 'pine', number = 0) {
   }
   set(pts);
   group.forEach((row, i) => text(row, 112, start + 75 + i * spacing));
+  const inset = model.art ? 142 : 0;
+  if (model.art) {
+    const { img, x, y, w, h } = model.art;
+    ctx.save();
+    ctx.shadowColor = near + '65';
+    ctx.shadowBlur = 16;
+    ctx.shadowOffsetY = 9;
+    ctx.beginPath();
+    ctx.roundRect(863, 917, 112, 168, 7);
+    ctx.fillStyle = top;
+    ctx.fill();
+    ctx.clip();
+    ctx.shadowBlur = ctx.shadowOffsetY = 0;
+    ctx.drawImage(img, x, y, w, h, 863, 917, 112, 168);
+    ctx.fillStyle = ink + '44';
+    ctx.fillRect(868, 917, 2, 168);
+    ctx.restore();
+  }
   set(37, serif, 700);
-  text(fit('《' + model.title + '》', 862), 977, 977, ink, 'right');
+  text(fit('《' + model.title + '》', 862 - inset), 977 - inset, 977, ink, 'right');
   set(28, sans);
   text(
-    fit([model.author, model.location].filter(Boolean).join('  ·  '), 830),
-    962,
+    fit([model.author, model.location].filter(Boolean).join('  ·  '), 830 - inset),
+    962 - inset,
     1034,
     ink,
     'right',

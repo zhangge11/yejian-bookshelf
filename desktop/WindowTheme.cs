@@ -43,6 +43,22 @@ namespace Yejian
             catch (ArgumentException) { return; }
             catch (COMException) { return; }
             if (String.IsNullOrEmpty(message) || message.Length > 240) return;
+            if(message=="yejian-location|choose" || message=="yejian-location|default")
+            {
+                bool reset=message=="yejian-location|default";
+                BeginInvoke(new Action(()=>PickLocation(reset)));
+                return;
+            }
+            if(message=="yejian-disk|check")
+            {
+                BeginInvoke(new Action(CheckDisk));
+                return;
+            }
+            if(message=="yejian-exit|discard" && pageReady)
+            {
+                BeginInvoke(new Action(CloseInternal));
+                return;
+            }
             if (message.StartsWith("yejian-timer|",StringComparison.Ordinal))
             {
                 if (closeAfterSaving) return;
